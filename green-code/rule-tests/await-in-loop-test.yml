@@ -1,0 +1,8 @@
+id: await-in-loop
+valid:
+  - "for (const x of parse(await c.req.text())) record(x);"
+  - "await Promise.all(ids.map(async (id) => { await save(id); }));"
+  - "for (const b of buttons) b.onclick = async () => { await save(b); };"
+invalid:
+  - "for (const id of ids) { await save(id); }"
+  - "while (more) { more = await next(); }"

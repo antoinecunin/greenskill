@@ -1,0 +1,27 @@
+{
+  "name": "greenskill",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "detect": "node green-code/scripts/detect.mjs",
+    "check": "biome check .",
+    "fix": "biome check --write .",
+    "test:rules": "ast-grep test -c green-code/sgconfig.yml --skip-snapshot-tests",
+    "test": "pnpm test:rules && node --test tests/*.test.mjs",
+    "verify": "pnpm check && pnpm test"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@ast-grep/cli"
+    ]
+  },
+  "devDependencies": {
+    "@ast-grep/cli": "0.51.3",
+    "@biomejs/biome": "2.6.9",
+    "knip": "6.50.0"
+  }
+}

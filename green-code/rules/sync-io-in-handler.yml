@@ -1,0 +1,35 @@
+id: sync-io-in-handler
+language: tsx
+severity: warning
+message: "Lecture ou calcul synchrone dans une route : tout le serveur attend"
+note: "Utiliser la version asynchrone, un flux, ou lire une seule fois au démarrage."
+metadata: { family: es-bloquantes, sources: "RWEB_0086, RWEB_0007, GSF use-async-instead-of-sync" }
+rule:
+  kind: call_expression
+  has:
+    {
+      field: function,
+      regex: "(^|\\.)(readFileSync|writeFileSync|appendFileSync|readdirSync|execSync|execFileSync|spawnSync|pbkdf2Sync|scryptSync|gzipSync|brotliCompressSync)$",
+    }
+  inside:
+    stopBy: end
+    any: [{ kind: arrow_function }, { kind: function_expression }]
+    inside:
+      kind: arguments
+      inside:
+        kind: call_expression
+        has:
+          field: function
+          kind: member_expression
+          has: { field: property, regex: ^(get|post|put|patch|delete|all|use|on)$ }
+        all:
+          - has:
+              {
+                field: arguments,
+                has:
+                  {
+                    nthChild: 1,
+                    any:
+                      [{ kind: string }, { kind: arrow_function }, { kind: function_expression }],
+                  },
+              }

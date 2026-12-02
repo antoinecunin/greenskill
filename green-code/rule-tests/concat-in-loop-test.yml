@@ -1,0 +1,10 @@
+id: concat-in-loop
+valid:
+  - "let total = 0; for (const x of xs) total += x.price;"
+  - "for (const x of xs) { count += 1; }"
+  - "let s = ''; s += 'fin';"
+invalid:
+  - "let out = ''; for (const x of xs) { out += x.name; }"
+  - "for (const x of xs) html += `<li>${x}</li>`;"
+  - "for (const x of xs) html = html + '<li>';"
+  - "rows.forEach((r) => { csv += r.id + ';'; });"

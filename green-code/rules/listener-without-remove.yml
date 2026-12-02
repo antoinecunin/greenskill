@@ -1,0 +1,17 @@
+id: listener-without-remove
+language: tsx
+severity: warning
+message: "Écouteur ajouté dans un effet React et jamais retiré"
+note: "Renvoyer une fonction de nettoyage avec removeEventListener, ou passer un signal d'AbortController."
+metadata: { family: fuites, sources: "RWEB_0053, react.dev (nettoyage des effets)" }
+rule:
+  any:
+    - pattern: useEffect($$$)
+    - pattern: React.useEffect($$$)
+  has: { stopBy: end, pattern: $TARGET.addEventListener($$$) }
+  not:
+    has:
+      stopBy: end
+      any:
+        - pattern: $ANY.removeEventListener($$$)
+        - pattern: $CTRL.abort($$$)

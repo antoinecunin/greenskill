@@ -1,0 +1,7 @@
+id: regexp-in-loop
+valid:
+  - "const re = new RegExp(q, 'i'); const found = xs.filter((x) => re.test(x));"
+  - "for (const x of xs) if (/abc/.test(x)) n++;"
+invalid:
+  - "const found = xs.filter((x) => new RegExp(q, 'i').test(x));"
+  - "for (const x of xs) { if (new RegExp(q).test(x)) n++; }"

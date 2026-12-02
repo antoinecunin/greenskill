@@ -1,0 +1,12 @@
+id: url-validated-by-exception
+language: tsx
+severity: warning
+message: "Exception utilisée pour savoir si une adresse est valide"
+note: "URL.canParse(texte) répond sans exception ; URL.parse(texte) renvoie null si l'adresse est invalide."
+metadata: { family: exceptions, sources: "grille Salvia 2024" }
+rule:
+  pattern: new URL($$$)
+  inside:
+    stopBy: { matches: function-node }
+    kind: statement_block
+    inside: { kind: try_statement, field: body, has: { field: handler, kind: catch_clause } }

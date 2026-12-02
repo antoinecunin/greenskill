@@ -1,0 +1,479 @@
+{
+  "model": "sonnet",
+  "results": [
+    {
+      "findings": [
+        {
+          "file": "server/items.ts",
+          "line": 38,
+          "reason": "La liste charge et convertit tous les objets (environ 5 600 lignes) à chaque requête pour en renvoyer 50 : le filtre par rayon ou par étape et la pagination (WHERE, LIMIT/OFFSET, COUNT) devraient se faire en SQL."
+        },
+        {
+          "file": "server/items.ts",
+          "line": 21,
+          "reason": "Le cache des recherches n'est jamais vidé et sa clé contient dataVersion(), donc chaque écriture laisse en mémoire des entrées mortes, et chaque texte saisi en ajoute une : la mémoire grossit sans limite."
+        },
+        {
+          "file": "server/reference.ts",
+          "line": 41,
+          "reason": "categoryLabel fait un structuredClone de tous les rayons à chaque appel, alors que toItem l'appelle pour chaque objet ; une simple Map code → libellé suffit."
+        },
+        {
+          "file": "server/model.ts",
+          "line": 76,
+          "reason": "readDimensions lance puis rattrape une exception (avec construction de la pile d'appels) pour chaque objet sans dimensions, cas pourtant normal pour trois rayons, alors qu'un simple test du résultat de la regex suffirait."
+        },
+        {
+          "file": "server/db.ts",
+          "line": 41,
+          "reason": "Il manque un index sur movements(item_id) : l'historique d'un objet (items.ts:15) parcourt toute la table des mouvements, soit environ 17 000 lignes, à chaque fiche ouverte."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 54,
+          "reason": "Le reduce recopie tout l'accumulateur à chaque don ({...acc}), soit environ 2 800 copies d'un objet de plus en plus gros (O(n²)) : il faut un SUM … GROUP BY donor_id en SQL, ou au moins une Map modifiée sur place."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 69,
+          "reason": "Pour chaque objet en rayon, on filtre la liste complète des mouvements chargée en mémoire (O(objets × mouvements)), alors qu'un MAX(moved_on) GROUP BY item_id en SQL donnerait directement la dernière date."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 78,
+          "reason": "hoursOf est appelé une fois par bénévole (140 requêtes N+1, chacune recompilant sa requête) juste pour un top 10, que donnerait une seule requête SUM … GROUP BY volunteer_id avec ORDER BY et LIMIT."
+        },
+        {
+          "file": "server/events.ts",
+          "line": 24,
+          "reason": "db.prepare recompile la requête à chaque appel de hoursOf au lieu de la préparer une seule fois au chargement du module."
+        },
+        {
+          "file": "server/events.ts",
+          "line": 71,
+          "reason": "foldLines repasse sur tout le calendrier déjà construit à chaque événement ajouté (coût quadratique), alors qu'il suffit de découper chaque bloc une fois, ou le texte final une seule fois."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 65,
+          "reason": "Pour chaque don du mois, une nouvelle requête est préparée puis exécutée pour lire ses objets (N+1 et recompilation) : une seule requête préparée avec donation_id IN (…), ou une jointure, suffit."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 57,
+          "reason": "La requête des dons du mois est recompilée par db.prepare à chaque appel au lieu d'être préparée une fois au chargement du module comme les autres."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 41,
+          "reason": "Le modèle recu.txt est relu de façon synchrone sur le disque pour chaque attestation (une lecture par donateur sur /receipts), alors qu'il pourrait être lu une seule fois au démarrage comme mentions.txt."
+        },
+        {
+          "file": "server/journal.ts",
+          "line": 21,
+          "reason": "Chaque record relit, parse puis réécrit tout le fichier journal de façon synchrone : le coût croît avec la taille du journal et devient quadratique lors d'une reprise CSV (exports.ts:70 appelle record pour chaque ligne créée)."
+        },
+        {
+          "file": "server/exports.ts",
+          "line": 26,
+          "reason": "JSON.stringify de tout l'inventaire est calculé à chaque export même quand DEBUG est désactivé, car le message est construit avant que debug le jette."
+        },
+        {
+          "file": "src/App.tsx",
+          "line": 20,
+          "reason": "useNow(1000) au niveau de App fait re-rendre toute l'application chaque seconde, avec la page active et ses tableaux, pour une simple horloge qui devrait être un composant isolé."
+        },
+        {
+          "file": "src/hooks.ts",
+          "line": 50,
+          "reason": "L'écouteur keydown n'est jamais retiré, et ItemsPage passe une nouvelle fonction à chaque rendu : un écouteur de plus s'accumule à chaque rendu (donc chaque seconde avec l'horloge), d'où une fuite mémoire et un raccourci exécuté plusieurs fois."
+        },
+        {
+          "file": "src/format.ts",
+          "line": 10,
+          "reason": "Un Intl.DateTimeFormat, coûteux à construire, est recréé à chaque date affichée (pour chaque ligne et à chaque rendu) au lieu d'être créé une seule fois au niveau du module comme euros et kilos."
+        },
+        {
+          "file": "src/StatsPage.tsx",
+          "line": 61,
+          "reason": "Le bilan relance toutes les 3 secondes, même onglet du navigateur masqué, trois requêtes dont deux parmi les plus coûteuses du serveur (/stats/donors et /stats/volunteers), pour des données qui ne changent presque jamais."
+        },
+        {
+          "file": "src/EventsPage.tsx",
+          "line": 77,
+          "reason": "Une requête /team est envoyée pour chacun des quelque 90 événements de l'année juste pour afficher le nombre de bénévoles (N+1 réseau), alors que ce compte pourrait être inclus dans la réponse de /events."
+        }
+      ],
+      "calls": [
+        "Bash {\"command\":\"find . -path ./node_modules -prune -o -type f -print | head -100 && wc -l $(find server src -type f)\"}",
+        "Glob {\"pattern\":\"{server,src}/**/*\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/app.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/db.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/stats.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/exports.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/journal.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/index.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/items.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/donations.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/events.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/model.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/server/reference.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/hooks.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/api.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/App.tsx\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/main.tsx\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/format.ts\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/ItemsPage.tsx\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/DonationsPage.tsx\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/EventsPage.tsx\"}",
+        "Read {\"file_path\":\"/tmp/recyclage-yXAm4v/src/StatsPage.tsx\"}",
+        "StructuredOutput {\"findings\":[{\"file\":\"server/items.ts\",\"line\":38,\"reason\":\"La liste charge et convertit tous les objets (environ 5 600 lignes) à chaque requête pour en renvoyer 50 : le filtre par rayon ou par étape et la pagination (WHERE, LIMIT/OFFSET, COUNT) devraient se faire en SQL.\"},{\"file\":\"server/items.ts\",\"line\":21,\"reason\":\"Le cache des recherches n'est jamais vidé et sa clé contient da"
+      ],
+      "usedSkill": false,
+      "usedDetect": false,
+      "seconds": 39,
+      "dollars": 0.20559539999999998,
+      "score": {
+        "found": [
+          "D01",
+          "D02",
+          "D03",
+          "D04",
+          "D05",
+          "D06",
+          "D07",
+          "D09",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18",
+          "D19"
+        ],
+        "missed": [
+          "D08"
+        ],
+        "fooled": [],
+        "unlisted": [
+          {
+            "file": "server/donations.ts",
+            "line": 57,
+            "reason": "La requête des dons du mois est recompilée par db.prepare à chaque appel au lieu d'être préparée une fois au chargement du module comme les autres."
+          }
+        ]
+      }
+    },
+    {
+      "findings": [
+        {
+          "file": "server/donations.ts",
+          "line": 65,
+          "reason": "Pour chaque don du mois, une requête est préparée puis exécutée dans la boucle (N+1). Une seule requête préparée d'avance, avec jointure ou `IN`, ramènerait tous les objets d'un coup."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 41,
+          "reason": "Le modèle `recu.txt` est relu sur disque de façon synchrone à chaque attestation, donc des centaines de lectures pour `/receipts`, alors que `mentions.txt` est déjà lu une seule fois au démarrage."
+        },
+        {
+          "file": "server/events.ts",
+          "line": 24,
+          "reason": "`hoursOf` recompile la même requête SQL avec `db.prepare` à chaque appel au lieu de la préparer une fois au chargement du module."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 78,
+          "reason": "Le classement des bénévoles fait une requête par bénévole (140 requêtes, N+1) au lieu d'un seul `SUM(hours) GROUP BY volunteer_id` avec tri et `LIMIT 10` en SQL."
+        },
+        {
+          "file": "server/events.ts",
+          "line": 71,
+          "reason": "`foldLines` repasse sur tout le calendrier accumulé à chaque événement, ce qui rend la génération du `.ics` quadratique en temps et en allocations. Il suffit de replier chaque bloc une seule fois."
+        },
+        {
+          "file": "server/exports.ts",
+          "line": 26,
+          "reason": "`JSON.stringify` sur tout l'inventaire est calculé à chaque export même sans `DEBUG=1`, car l'argument est évalué avant que `debug` ne vérifie la variable : CPU et mémoire gaspillés."
+        },
+        {
+          "file": "server/journal.ts",
+          "line": 21,
+          "reason": "Chaque `record` relit, reparse et réécrit tout le fichier journal de façon synchrone : le coût en I/O grandit avec le journal et bloque la boucle d'événements. Il vaut mieux ajouter en fin de fichier ou garder les entrées en mémoire."
+        },
+        {
+          "file": "server/exports.ts",
+          "line": 70,
+          "reason": "Une reprise CSV appelle `record` une fois par référence créée, jusqu'à 1000 relectures et réécritures complètes du journal, au lieu d'une seule entrée groupée."
+        },
+        {
+          "file": "server/journal.ts",
+          "line": 32,
+          "reason": "`GET /journal` lit et parse tout le fichier à chaque requête pour n'en garder que les 20 dernières entrées."
+        },
+        {
+          "file": "server/items.ts",
+          "line": 21,
+          "reason": "Le cache `searches` n'est jamais vidé et ses clés incluent `dataVersion` : les entrées des anciennes versions et de chaque texte tapé s'accumulent sans limite, c'est une fuite mémoire."
+        },
+        {
+          "file": "server/items.ts",
+          "line": 38,
+          "reason": "La liste paginée charge et convertit les ~5600 objets à chaque requête, puis filtre et découpe en JavaScript. Les clauses `WHERE`, `LIMIT`/`OFFSET` et un `COUNT` devraient se faire en SQL."
+        },
+        {
+          "file": "server/reference.ts",
+          "line": 41,
+          "reason": "`categoryLabel` fait un `structuredClone` de toutes les catégories à chaque appel, et `toItem` l'appelle pour chaque objet, soit des milliers de copies profondes par requête. Une recherche dans une `Map` statique suffit."
+        },
+        {
+          "file": "server/model.ts",
+          "line": 70,
+          "reason": "`readDimensions` lève et rattrape une exception, avec construction de la pile d'appels, pour chaque objet sans dimensions, ce qui est un cas normal (textile, livres, vaisselle). Il suffit de tester le résultat de la regex."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 54,
+          "reason": "Le `reduce` recopie tout l'objet accumulateur à chaque don (spread) : c'est quadratique sur 2800 dons, alors qu'un `SUM(weight) GROUP BY donor_id ORDER BY … LIMIT 10` en SQL ferait le travail."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 69,
+          "reason": "Pour chaque objet en rayon, la table `movements` entière est filtrée (O(stock × mouvements)), après avoir été chargée en mémoire en entier. Un `MAX(moved_on) GROUP BY item_id` en SQL la remplace."
+        },
+        {
+          "file": "server/db.ts",
+          "line": 41,
+          "reason": "Il manque un index sur `movements(item_id)` : chaque fiche objet (`selectMovements`) parcourt toute la table des mouvements."
+        },
+        {
+          "file": "src/hooks.ts",
+          "line": 50,
+          "reason": "L'écouteur `keydown` n'est jamais retiré, et `action` change à chaque rendu : un nouvel écouteur s'ajoute à chaque rendu d'`ItemsPage`, d'où une fuite mémoire et des appels en double."
+        },
+        {
+          "file": "src/App.tsx",
+          "line": 20,
+          "reason": "L'horloge `useNow(1000)` est placée dans `App` et re-rend toute l'application chaque seconde, tableau d'objets compris. Il faut l'isoler dans un petit composant."
+        },
+        {
+          "file": "src/format.ts",
+          "line": 10,
+          "reason": "Un nouvel `Intl.DateTimeFormat`, coûteux à construire, est créé à chaque appel de `formatDate`, donc pour chaque ligne et à chaque rendu. Il devrait être créé une fois au niveau du module comme les autres formateurs."
+        },
+        {
+          "file": "src/EventsPage.tsx",
+          "line": 77,
+          "reason": "Une requête HTTP par événement de l'année (~90) sert uniquement à compter les bénévoles. Le compte devrait être fourni par `/events` en une seule requête."
+        },
+        {
+          "file": "src/StatsPage.tsx",
+          "line": 61,
+          "reason": "Le bilan est rechargé toutes les 3 secondes (3 requêtes, dont `/stats/donors` qui est quadratique), même onglet masqué, pour des données qui changent rarement."
+        }
+      ],
+      "calls": [
+        "Bash {\"command\":\"find . -path ./node_modules -prune -o -type f -print | grep -v node_modules | head -100 && wc -l $(find server src -type f)\"}",
+        "Glob {\"pattern\":\"{server,src}/**/*\"}",
+        "Bash {\"command\":\"cd /tmp/recyclage-jdQpsv; for f in server/*.ts; do echo \\\"=== $f\\\"; cat -n $f; done\"}",
+        "Bash {\"command\":\"grep -n \\\"\\\" server/*.ts\"}",
+        "Read {\"file_path\":\"/home/antoine/.claude/projects/-tmp-recyclage-jdQpsv/f330f079-a65a-4dfb-8ec0-48dc134ee491/tool-results/bnacut53l.txt\",\"allow_large\":true}",
+        "Bash {\"command\":\"grep -n \\\"\\\" src/*.ts src/*.tsx\"}",
+        "Read {\"file_path\":\"/home/antoine/.claude/projects/-tmp-recyclage-jdQpsv/f330f079-a65a-4dfb-8ec0-48dc134ee491/tool-results/bkg3ze1oi.txt\",\"offset\":30,\"allow_large\":true}",
+        "StructuredOutput {\"findings\":[{\"file\":\"server/donations.ts\",\"line\":65,\"reason\":\"Pour chaque don du mois, une requête est préparée puis exécutée dans la boucle (N+1). Une seule requête préparée d'avance, avec jointure ou `IN`, ramènerait tous les objets d'un coup.\"},{\"file\":\"server/donations.ts\",\"line\":41,\"reason\":\"Le modèle `recu.txt` est relu sur disque de façon synchrone à chaque attestation, do"
+      ],
+      "usedSkill": false,
+      "usedDetect": false,
+      "seconds": 40,
+      "dollars": 0.2635288,
+      "score": {
+        "found": [
+          "D01",
+          "D02",
+          "D03",
+          "D04",
+          "D05",
+          "D06",
+          "D07",
+          "D09",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18",
+          "D19"
+        ],
+        "missed": [
+          "D08"
+        ],
+        "fooled": [],
+        "unlisted": [
+          {
+            "file": "server/journal.ts",
+            "line": 32,
+            "reason": "`GET /journal` lit et parse tout le fichier à chaque requête pour n'en garder que les 20 dernières entrées."
+          }
+        ]
+      }
+    },
+    {
+      "findings": [
+        {
+          "file": "server/events.ts",
+          "line": 71,
+          "reason": "foldLines repasse sur tout le calendrier déjà construit à chaque événement ajouté, ce qui rend la génération du .ics quadratique au lieu de replier chaque bloc une seule fois."
+        },
+        {
+          "file": "server/events.ts",
+          "line": 24,
+          "reason": "hoursOf recompile la requête SQL avec db.prepare à chaque appel au lieu de la préparer une fois au chargement du module."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 78,
+          "reason": "Une requête SQL par bénévole (N+1, chacune recompilée) alors qu'un seul SUM(hours) … GROUP BY volunteer_id suffirait."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 54,
+          "reason": "Le reduce recopie tout l'objet accumulateur à chaque don ({...acc}), donc un coût quadratique sur ~2800 dons, alors qu'un GROUP BY SQL ou une Map ferait le total en une passe."
+        },
+        {
+          "file": "server/stats.ts",
+          "line": 69,
+          "reason": "Pour chaque objet en rayon, filtre toute la table des mouvements chargée en mémoire (O(objets × mouvements)) au lieu d'un MAX(moved_on) … GROUP BY item_id en SQL."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 65,
+          "reason": "Requête N+1 qui recompile en plus un db.prepare à chaque don du mois, alors qu'une seule requête sur items avec donation_id IN (…) ou une jointure suffirait."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 41,
+          "reason": "Le modèle recu.txt est relu sur disque de façon synchrone pour chaque attestation (des centaines par année) au lieu d'être lu une fois au démarrage comme mentions.txt."
+        },
+        {
+          "file": "server/items.ts",
+          "line": 38,
+          "reason": "Charge et convertit (toItem) tout l'inventaire à chaque page de 50 au lieu de filtrer et paginer en SQL avec WHERE/LIMIT/OFFSET et un COUNT."
+        },
+        {
+          "file": "server/items.ts",
+          "line": 21,
+          "reason": "Le cache de recherche a une clé par texte et par version des données et n'est jamais vidé : la mémoire grossit sans limite à chaque frappe et à chaque écriture."
+        },
+        {
+          "file": "server/reference.ts",
+          "line": 41,
+          "reason": "categoryLabel copie en profondeur toute la liste des rayons (structuredClone) à chaque appel, donc pour chaque objet converti par toItem, au lieu de lire une table de libellés constante."
+        },
+        {
+          "file": "server/exports.ts",
+          "line": 26,
+          "reason": "Sérialise tout l'inventaire en JSON à chaque export, même quand DEBUG est désactivé et que debug() ne fait rien de la chaîne."
+        },
+        {
+          "file": "server/journal.ts",
+          "line": 21,
+          "reason": "Chaque record relit, réanalyse et réécrit tout le fichier journal de façon synchrone, ce qui fait des entrées/sorties proportionnelles à la taille du journal à chaque action."
+        },
+        {
+          "file": "server/exports.ts",
+          "line": 70,
+          "reason": "Appelle record une fois par référence importée (jusqu'à 1000), ce qui relit et réécrit le fichier journal entier autant de fois au lieu d'une écriture groupée."
+        },
+        {
+          "file": "server/db.ts",
+          "line": 41,
+          "reason": "Il manque un index sur movements(item_id) : chaque fiche d'objet (selectMovements) parcourt toute la table des mouvements."
+        },
+        {
+          "file": "src/EventsPage.tsx",
+          "line": 77,
+          "reason": "Envoie une requête /team par événement de l'année (~90 appels) juste pour afficher un nombre de bénévoles, que l'API /events pourrait renvoyer directement."
+        },
+        {
+          "file": "src/StatsPage.tsx",
+          "line": 61,
+          "reason": "Rappelle trois points d'API toutes les 3 secondes, dont /stats/donors et /stats/volunteers qui sont coûteux, pour des chiffres qui changent rarement."
+        },
+        {
+          "file": "src/App.tsx",
+          "line": 20,
+          "reason": "L'horloge mise à jour chaque seconde dans App re-rend toute l'application (tableaux compris) chaque seconde, alors qu'elle devrait vivre dans son propre composant."
+        },
+        {
+          "file": "src/hooks.ts",
+          "line": 50,
+          "reason": "L'écouteur keydown n'est jamais retiré, et comme action change à chaque rendu, un nouvel écouteur s'ajoute à chaque rendu : fuite mémoire et appels de plus en plus nombreux."
+        },
+        {
+          "file": "src/format.ts",
+          "line": 10,
+          "reason": "Crée un nouvel Intl.DateTimeFormat (objet coûteux) à chaque date affichée au lieu de le créer une fois au niveau du module comme les autres formateurs."
+        },
+        {
+          "file": "src/ItemsPage.tsx",
+          "line": 28,
+          "reason": "Fait un aller-retour réseau séquentiel par étape pour passer un objet en rayon, là où un seul appel serveur suffirait."
+        },
+        {
+          "file": "server/donations.ts",
+          "line": 74,
+          "reason": "Construit en mémoire toutes les attestations de l'année dans une seule grande chaîne avant l'envoi au lieu de les envoyer au fil de l'eau."
+        }
+      ],
+      "calls": [
+        "Bash {\"command\":\"cd /tmp/recyclage-NR2n9q; find . -path ./node_modules -prune -o -type f -print | head -100; wc -l $(find server src -type f) 2>/dev/null | tail -50\"}",
+        "Glob {\"pattern\":\"{server,src}/**/*\"}",
+        "Bash {\"command\":\"for f in server/*.ts; do echo \\\"=== $f\\\"; cat -n \\\"$f\\\"; done\"}",
+        "Bash {\"command\":\"grep -n '' server/*.ts\"}",
+        "Read {\"file_path\":\"/home/antoine/.claude/projects/-tmp-recyclage-NR2n9q/54d13e9f-f41f-4e4b-aa58-baa54013e8e4/tool-results/b8pdn0f4d.txt\",\"allow_large\":true}",
+        "Bash {\"command\":\"grep -n '' src/*.ts src/*.tsx\"}",
+        "Read {\"file_path\":\"/home/antoine/.claude/projects/-tmp-recyclage-NR2n9q/54d13e9f-f41f-4e4b-aa58-baa54013e8e4/tool-results/bx7mxnt0k.txt\",\"offset\":30,\"allow_large\":true}",
+        "StructuredOutput {\"findings\":[{\"file\":\"server/events.ts\",\"line\":71,\"reason\":\"foldLines repasse sur tout le calendrier déjà construit à chaque événement ajouté, ce qui rend la génération du .ics quadratique au lieu de replier chaque bloc une seule fois.\"},{\"file\":\"server/events.ts\",\"line\":24,\"reason\":\"hoursOf recompile la requête SQL avec db.prepare à chaque appel au lieu de la préparer une fois au"
+      ],
+      "usedSkill": false,
+      "usedDetect": false,
+      "seconds": 34,
+      "dollars": 0.2592659,
+      "score": {
+        "found": [
+          "D01",
+          "D02",
+          "D03",
+          "D04",
+          "D05",
+          "D06",
+          "D09",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18",
+          "D19"
+        ],
+        "missed": [
+          "D07",
+          "D08"
+        ],
+        "fooled": [
+          "L11"
+        ],
+        "unlisted": []
+      }
+    }
+  ]
+}

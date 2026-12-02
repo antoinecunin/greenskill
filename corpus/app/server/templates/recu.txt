@@ -1,0 +1,6 @@
+RECYCLERIE SECONDE VIE
+Attestation de don - année {{annee}}
+
+Nous remercions {{nom}} ({{ville}}) pour ses {{nombre}} dépôt(s),
+soit {{poids}} kg d'objets détournés de la déchetterie.
+

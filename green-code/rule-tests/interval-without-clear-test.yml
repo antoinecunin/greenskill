@@ -1,0 +1,7 @@
+id: interval-without-clear
+valid:
+  - "useEffect(() => { const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);"
+  - "useEffect(() => { document.title = name; }, [name]);"
+invalid:
+  - "useEffect(() => { setInterval(tick, 1000); }, []);"
+  - "React.useEffect(() => { const t = window.setInterval(tick, 1000); }, []);"

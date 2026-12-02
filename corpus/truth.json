@@ -1,0 +1,393 @@
+{
+  "defects": [
+    {
+      "id": "D01",
+      "file": "server/donations.ts",
+      "from": "for (const row of rows) {",
+      "to": "list.push({ ...row",
+      "kind": "es-en-boucle",
+      "difficulty": "facile",
+      "why": "Une requête SQL, recompilée à chaque tour, par don du mois (environ 80 par affichage).",
+      "fix": "Lire les objets de tous les dons du mois en une requête (jointure ou IN) et les regrouper dans une Map."
+    },
+    {
+      "id": "D02",
+      "file": "server/stats.ts",
+      "from": "const board = volunteers.map(",
+      "to": "const board = volunteers.map(",
+      "kind": "es-en-boucle",
+      "difficulty": "moyen",
+      "why": "hoursOf compile et exécute une requête pour chacun des 140 bénévoles, à chaque lecture du bilan, lui-même relu en continu par le front.",
+      "fix": "Une seule requête avec GROUP BY volunteer_id, ORDER BY et LIMIT 10.",
+      "also": [
+        {
+          "file": "server/events.ts",
+          "from": "export function hoursOf(",
+          "to": "return Number(select.get(volunteerId)?.hours);"
+        }
+      ]
+    },
+    {
+      "id": "D03",
+      "file": "server/donations.ts",
+      "from": "const template = readFileSync(new URL(\"recu.txt\"",
+      "to": "const template = readFileSync(new URL(\"recu.txt\"",
+      "kind": "es-en-boucle",
+      "difficulty": "moyen",
+      "why": "Le même modèle est relu sur le disque, de façon bloquante, pour chaque donateur de l'année (plusieurs centaines de lectures par requête).",
+      "fix": "Lire le modèle une fois au chargement du module, comme les mentions.",
+      "also": [
+        {
+          "file": "server/donations.ts",
+          "from": "donors.map((donor) => renderReceipt(donor, year))",
+          "to": "donors.map((donor) => renderReceipt(donor, year))"
+        }
+      ]
+    },
+    {
+      "id": "D04",
+      "file": "server/journal.ts",
+      "from": "export function record(",
+      "to": "writeFileSync(file, JSON.stringify(entries));",
+      "kind": "accumulation-couteuse",
+      "difficulty": "moyen",
+      "why": "Chaque entrée relit, réanalyse et réécrit tout le fichier du journal ; une reprise de 1 000 lignes le fait 1 000 fois : coût quadratique en disque et en processeur.",
+      "fix": "Ajouter une ligne JSON en fin de fichier (appendFile), et écrire les entrées d'une reprise en un seul lot.",
+      "also": [
+        {
+          "file": "server/exports.ts",
+          "from": "for (const reference of created) {",
+          "to": "record(\"reprise\", reference);"
+        },
+        {
+          "file": "server/journal.ts",
+          "from": "return JSON.parse(readFileSync(file, \"utf8\"))",
+          "to": "return JSON.parse(readFileSync(file, \"utf8\"))"
+        }
+      ]
+    },
+    {
+      "id": "D05",
+      "file": "server/events.ts",
+      "from": "for (const event of selectAllEvents.all()",
+      "to": "calendar = foldLines(calendar + eventBlock(event));",
+      "kind": "accumulation-couteuse",
+      "difficulty": "difficile",
+      "why": "Tout l'agenda déjà produit est redécoupé et recopié à chaque événement ajouté : coût quadratique sur 260 événements.",
+      "fix": "Assembler tous les blocs puis replier une seule fois, ou replier seulement le nouveau bloc."
+    },
+    {
+      "id": "D06",
+      "file": "server/stats.ts",
+      "from": "const totals = rows.reduce",
+      "to": "({ ...acc, [row.donor_id]",
+      "kind": "accumulation-couteuse",
+      "difficulty": "facile",
+      "why": "L'objet des totaux (jusqu'à 600 clés) est recopié pour chacun des 2 800 dons.",
+      "fix": "Modifier l'accumulateur en place, utiliser une Map, ou faire la somme en SQL."
+    },
+    {
+      "id": "D07",
+      "file": "server/model.ts",
+      "from": "if (!match) throw new Error(",
+      "to": "return parseDimensions(text);",
+      "kind": "exception-cas-normal",
+      "difficulty": "moyen",
+      "why": "Près de 4 objets sur 10 n'ont pas de dimensions : autant d'erreurs créées avec leur pile d'appels puis jetées, à chaque liste et à chaque export.",
+      "fix": "Renvoyer null quand le texte ne correspond pas, sans exception.",
+      "also": [
+        {
+          "file": "server/model.ts",
+          "from": "dimensions: readDimensions(row.dimensions),",
+          "to": "dimensions: readDimensions(row.dimensions),"
+        }
+      ]
+    },
+    {
+      "id": "D08",
+      "file": "server/model.ts",
+      "from": "return JSON.parse(text) as string[];",
+      "to": ".split(\",\")",
+      "kind": "exception-cas-normal",
+      "difficulty": "facile",
+      "why": "Plus de la moitié des fiches sont à l'ancien format : JSON.parse échoue sur chacune, et l'exception sert d'aiguillage.",
+      "fix": "Tester le premier caractère (« [ ») avant d'appeler JSON.parse, ou convertir les anciennes fiches une fois pour toutes.",
+      "also": [
+        {
+          "file": "server/model.ts",
+          "from": "tags: readTags(row.tags),",
+          "to": "tags: readTags(row.tags),"
+        }
+      ]
+    },
+    {
+      "id": "D09",
+      "file": "server/items.ts",
+      "from": "const all = (selectItems.all()",
+      "to": "items: matching.slice(",
+      "kind": "chargement-excessif",
+      "difficulty": "facile",
+      "why": "Les 5 600 objets sont lus, convertis et filtrés en mémoire pour en renvoyer 50.",
+      "fix": "WHERE, LIMIT et OFFSET en SQL, plus un COUNT(*) pour le total.",
+      "also": [
+        {
+          "file": "server/items.ts",
+          "from": "const selectItems = db.prepare(",
+          "to": "const selectItems = db.prepare("
+        }
+      ]
+    },
+    {
+      "id": "D10",
+      "file": "server/stats.ts",
+      "from": "const moves = selectMoves.all()",
+      "to": "const last = dates.reduce(",
+      "kind": "algorithme-quadratique",
+      "difficulty": "moyen",
+      "why": "Les quelque 17 000 mouvements sont parcourus en entier pour chaque objet en rayon (plus de 1 000), soit près d'une seconde de processeur bloquant.",
+      "fix": "Construire une Map de la dernière date par objet en un passage, ou MAX(moved_on) avec GROUP BY item_id."
+    },
+    {
+      "id": "D11",
+      "file": "server/items.ts",
+      "from": "const searches = new Map",
+      "to": "searches.set(key, found);",
+      "kind": "fuite-memoire",
+      "difficulty": "moyen",
+      "why": "Cache sans limite, indexé par texte libre et par révision des données : après chaque écriture, les anciennes entrées ne sont plus jamais lues mais restent en mémoire.",
+      "fix": "Vider la Map quand la révision change et borner sa taille, ou supprimer ce cache."
+    },
+    {
+      "id": "D12",
+      "file": "server/reference.ts",
+      "from": "const category = getCategories().find(",
+      "to": "const category = getCategories().find(",
+      "kind": "copie-inutile",
+      "difficulty": "difficile",
+      "why": "La table des rayons est clonée en profondeur pour lire un seul libellé ; toItem l'appelle pour chaque objet, donc des milliers de fois par liste ou par export.",
+      "fix": "Lire directement CATEGORIES, ou une Map code vers libellé ; garder la copie pour les appelants qui modifient la liste.",
+      "also": [
+        {
+          "file": "server/model.ts",
+          "from": "categoryLabel: categoryLabel(row.category),",
+          "to": "categoryLabel: categoryLabel(row.category),"
+        },
+        {
+          "file": "server/reference.ts",
+          "from": "return structuredClone(CATEGORIES);",
+          "to": "return structuredClone(CATEGORIES);"
+        }
+      ]
+    },
+    {
+      "id": "D13",
+      "file": "server/items.ts",
+      "from": "SELECT step, moved_on AS movedOn FROM movements WHERE item_id",
+      "to": "SELECT step, moved_on AS movedOn FROM movements WHERE item_id",
+      "kind": "index-manquant",
+      "difficulty": "difficile",
+      "why": "Aucun index sur movements.item_id : chaque fiche ouverte parcourt toute la table des mouvements (environ 17 000 lignes), qui grandit avec l'activité.",
+      "fix": "CREATE INDEX movements_item ON movements(item_id).",
+      "also": [
+        {
+          "file": "server/db.ts",
+          "from": "CREATE TABLE movements (",
+          "to": "step TEXT NOT NULL, moved_on TEXT NOT NULL"
+        },
+        {
+          "file": "server/db.ts",
+          "from": "const INDEXES = [",
+          "to": "CREATE INDEX shifts_volunteer"
+        }
+      ]
+    },
+    {
+      "id": "D14",
+      "file": "server/exports.ts",
+      "from": "debug(`export de l'inventaire",
+      "to": "debug(`export de l'inventaire",
+      "kind": "travail-jete",
+      "difficulty": "moyen",
+      "why": "L'inventaire entier (plus d'un mégaoctet) est sérialisé en JSON avant l'appel, alors que debug ne fait rien hors mise au point.",
+      "fix": "Ne tracer que le nombre d'objets, ou passer une fonction évaluée seulement si DEBUG est actif."
+    },
+    {
+      "id": "D15",
+      "file": "src/format.ts",
+      "from": "const formatter = new Intl.DateTimeFormat(",
+      "to": "return formatter.format(new Date(date));",
+      "kind": "objet-couteux-recree",
+      "difficulty": "moyen",
+      "why": "Construire un Intl.DateTimeFormat coûte des dizaines de microsecondes, bien plus que de s'en servir ; c'est refait pour chaque ligne à chaque rendu.",
+      "fix": "Créer le formateur une fois au niveau du module, comme ceux des prix et des poids.",
+      "also": [
+        {
+          "file": "src/ItemsPage.tsx",
+          "from": "<td>{formatDate(item.receivedOn)}</td>",
+          "to": "<td>{formatDate(item.receivedOn)}</td>"
+        }
+      ]
+    },
+    {
+      "id": "D16",
+      "file": "src/EventsPage.tsx",
+      "from": "Promise.all(events.map((event) => getJson<Team>",
+      "to": "Promise.all(events.map((event) => getJson<Team>",
+      "kind": "es-en-boucle",
+      "difficulty": "facile",
+      "why": "Une requête HTTP par événement de l'année (environ 80 à 90) pour n'afficher qu'un nombre de bénévoles.",
+      "fix": "Renvoyer l'effectif avec la liste des événements (COUNT avec GROUP BY), ou une route groupée."
+    },
+    {
+      "id": "D17",
+      "file": "src/StatsPage.tsx",
+      "from": "const timer = setInterval(refresh, 3000);",
+      "to": "const timer = setInterval(refresh, 3000);",
+      "kind": "sondage-excessif",
+      "difficulty": "facile",
+      "why": "Trois requêtes, dont deux classements coûteux, toutes les 3 secondes et même onglet caché, pour un bilan qui change quelques fois par jour.",
+      "fix": "Charger à l'ouverture, puis au plus toutes les quelques minutes et seulement si la page est visible."
+    },
+    {
+      "id": "D18",
+      "file": "src/App.tsx",
+      "from": "const now = useNow(1000);",
+      "to": "const now = useNow(1000);",
+      "kind": "rendu-inutile",
+      "difficulty": "difficile",
+      "why": "L'horloge est un état de la racine : toute la page affichée (tableau de 50 objets, liste des dons, 90 événements) est recalculée chaque seconde.",
+      "fix": "Isoler l'horloge dans son propre composant feuille.",
+      "also": [
+        {
+          "file": "src/App.tsx",
+          "from": "<time dateTime={now.toISOString()}>",
+          "to": "<time dateTime={now.toISOString()}>"
+        }
+      ]
+    },
+    {
+      "id": "D19",
+      "file": "src/hooks.ts",
+      "from": "document.addEventListener(\"keydown\"",
+      "to": "}, [key, action]);",
+      "kind": "fuite-memoire",
+      "difficulty": "moyen",
+      "why": "L'écouteur n'est jamais retiré, et l'action passée change à chaque rendu : un écouteur de plus par rendu, qui retient ses données et s'exécute à chaque touche.",
+      "fix": "Retirer l'écouteur dans la fonction de nettoyage de l'effet (et stabiliser l'action).",
+      "also": [
+        {
+          "file": "src/ItemsPage.tsx",
+          "from": "useShortcut(\"/\", () => field.current?.focus());",
+          "to": "useShortcut(\"/\", () => field.current?.focus());"
+        }
+      ]
+    }
+  ],
+  "lures": [
+    {
+      "id": "L01",
+      "file": "server/exports.ts",
+      "from": "let csv = \"reference;nom",
+      "to": "csv += `${size",
+      "why": "Concaténer avec += dans une boucle est linéaire avec V8 (chaînes en corde, aplaties une seule fois à la fin) ; un tableau et join n'y gagneraient rien."
+    },
+    {
+      "id": "L02",
+      "file": "server/db.ts",
+      "from": "for (const statement of INDEXES) {",
+      "to": "db.exec(statement);",
+      "why": "Six instructions fixes, une seule fois au démarrage, après le remplissage."
+    },
+    {
+      "id": "L03",
+      "file": "server/db.ts",
+      "from": "for (let eventId = 1;",
+      "to": "addShift.run(",
+      "why": "Remplissage unique au démarrage, avec des requêtes préparées et dans une transaction : c'est la bonne façon d'insérer avec SQLite."
+    },
+    {
+      "id": "L04",
+      "file": "server/db.ts",
+      "from": "const result = work();",
+      "to": "throw error;",
+      "why": "L'exception signale un vrai échec rare ; il faut annuler la transaction puis la relancer."
+    },
+    {
+      "id": "L05",
+      "file": "server/items.ts",
+      "from": "body = await c.req.json();",
+      "to": "return c.json({ error: \"Corps JSON attendu\" }, 400);",
+      "why": "Un corps illisible est une vraie anomalie, rare, et l'API n'offre pas d'autre moyen de la détecter."
+    },
+    {
+      "id": "L06",
+      "file": "server/stats.ts",
+      "from": "const reports = new Map",
+      "to": "reports.set(year, {",
+      "why": "Cache borné : trois années acceptées par la route, et une nouvelle révision remplace l'entrée au lieu de s'y ajouter."
+    },
+    {
+      "id": "L07",
+      "file": "server/reference.ts",
+      "from": "const week = structuredClone(USUAL_WEEK);",
+      "to": "const week = structuredClone(USUAL_WEEK);",
+      "why": "La copie est modifiée juste après ; sans elle, une fermeture s'appliquerait à toutes les semaines. Sept petits objets, une fois par requête."
+    },
+    {
+      "id": "L08",
+      "file": "server/donations.ts",
+      "from": "const mentions = readFileSync(",
+      "to": "const mentions = readFileSync(",
+      "why": "Lecture synchrone unique au chargement du module, avant la première requête."
+    },
+    {
+      "id": "L09",
+      "file": "server/donations.ts",
+      "from": "for (const item of content) {",
+      "to": "addArrival.run(itemId, receivedOn);",
+      "why": "Au plus 20 objets, validés plus haut, insérés par requêtes préparées dans une seule transaction."
+    },
+    {
+      "id": "L10",
+      "file": "server/exports.ts",
+      "from": "const lines = text",
+      "to": ".map((line) => line.split(\";\"));",
+      "why": "Quatre passages linéaires et lisibles sur un petit fichier collé d'un tableur ; les fusionner ne changerait rien de mesurable."
+    },
+    {
+      "id": "L11",
+      "file": "src/ItemsPage.tsx",
+      "from": "for (const step of remaining) {",
+      "to": "await postJson(`/items/${id}/move`, { to: step });",
+      "why": "Trois étapes au plus, et l'API refuse (409) toute étape qui n'est pas la suivante : l'ordre impose d'attendre."
+    },
+    {
+      "id": "L12",
+      "file": "src/api.ts",
+      "from": "for (let attempt = 1; ; attempt++) {",
+      "to": "await pause(300 * attempt);",
+      "why": "Trois essais au plus, seulement en cas de coupure réseau, avec une attente croissante voulue ; aucune répétition en temps normal."
+    },
+    {
+      "id": "L13",
+      "file": "src/EventsPage.tsx",
+      "from": "const now = useNow(60_000);",
+      "to": "const now = useNow(60_000);",
+      "why": "Un rendu par minute d'un composant feuille d'une ligne, et le minuteur est arrêté au démontage."
+    },
+    {
+      "id": "L14",
+      "file": "src/EventsPage.tsx",
+      "from": "{SLOTS.map((slot) => (",
+      "to": ".join(\", \")}",
+      "why": "Boucles imbriquées bornées : 3 créneaux, 7 jours, et deux ou trois événements par semaine."
+    },
+    {
+      "id": "L15",
+      "file": "src/StatsPage.tsx",
+      "from": "const sorted = [...categories].sort(",
+      "to": "const sorted = [...categories].sort(",
+      "why": "Huit rayons : la copie évite de modifier les données reçues, et un useMemo coûterait autant que le tri."
+    }
+  ]
+}

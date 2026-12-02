@@ -1,0 +1,173 @@
+{
+  "model": null,
+  "results": [
+    {
+      "findings": [
+        {
+          "id": 1,
+          "tool": "ast-grep",
+          "rule": "query-in-loop",
+          "family": "es-en-boucle",
+          "sources": "GCI72, RWEB_0065, WSG 3.16",
+          "file": "server/db.ts",
+          "line": 151,
+          "message": "Requête à la base répétée : une par élément (N+1)",
+          "advice": "Lire : une requête avec IN (...) ou une jointure. Écrire : préparer une fois hors de la boucle, et tout mettre dans une transaction.",
+          "code": "db.exec(statement);"
+        },
+        {
+          "id": 2,
+          "tool": "ast-grep",
+          "rule": "query-in-loop",
+          "family": "es-en-boucle",
+          "sources": "GCI72, RWEB_0065, WSG 3.16",
+          "file": "server/donations.ts",
+          "line": 65,
+          "message": "Requête à la base répétée : une par élément (N+1)",
+          "advice": "Lire : une requête avec IN (...) ou une jointure. Écrire : préparer une fois hors de la boucle, et tout mettre dans une transaction.",
+          "code": "const content = db.prepare(\"SELECT id, name FROM items WHERE donation_id = ? ORDER BY id\").all(row.id);"
+        },
+        {
+          "id": 3,
+          "tool": "ast-grep",
+          "rule": "concat-in-loop",
+          "family": "concatenation",
+          "sources": "GCI75, grille Salvia 2024",
+          "file": "server/exports.ts",
+          "line": 30,
+          "message": "Texte construit par concaténation dans une boucle",
+          "advice": "Ne pas remplacer par un tableau + join sans mesurer : V8 optimise déjà += (contrairement à C# ou Java), et join a consommé deux fois plus à l'essai. Le vrai gain est souvent d'écrire au fil de l'eau (flux) au lieu de tout garder en mémoire.",
+          "code": "csv += `${item.reference};${csvCell(item.name)};${csvCell(item.categoryLabel)};${STEP_LABELS[item.status]};`;"
+        },
+        {
+          "id": 4,
+          "tool": "ast-grep",
+          "rule": "concat-in-loop",
+          "family": "concatenation",
+          "sources": "GCI75, grille Salvia 2024",
+          "file": "server/exports.ts",
+          "line": 31,
+          "message": "Texte construit par concaténation dans une boucle",
+          "advice": "Ne pas remplacer par un tableau + join sans mesurer : V8 optimise déjà += (contrairement à C# ou Java), et join a consommé deux fois plus à l'essai. Le vrai gain est souvent d'écrire au fil de l'eau (flux) au lieu de tout garder en mémoire.",
+          "code": "csv += `${item.weight};${item.price.toFixed(2)};`;"
+        },
+        {
+          "id": 5,
+          "tool": "ast-grep",
+          "rule": "concat-in-loop",
+          "family": "concatenation",
+          "sources": "GCI75, grille Salvia 2024",
+          "file": "server/exports.ts",
+          "line": 32,
+          "message": "Texte construit par concaténation dans une boucle",
+          "advice": "Ne pas remplacer par un tableau + join sans mesurer : V8 optimise déjà += (contrairement à C# ou Java), et join a consommé deux fois plus à l'essai. Le vrai gain est souvent d'écrire au fil de l'eau (flux) au lieu de tout garder en mémoire.",
+          "code": "csv += `${size ? `${size.width}x${size.depth}x${size.height}` : \"\"};${csvCell(item.tags.join(\", \"))}\\n`;"
+        },
+        {
+          "id": 6,
+          "tool": "biome",
+          "rule": "noAccumulatingSpread",
+          "family": "copies",
+          "sources": "Biome noAccumulatingSpread",
+          "message": "Tout l'accumulateur est recopié à chaque élément",
+          "advice": "Modifier l'accumulateur sur place, ou utiliser Object.fromEntries / flatMap.",
+          "file": "server/stats.ts",
+          "line": 54,
+          "code": "(acc, row) => ({ ...acc, [row.donor_id]: (acc[row.donor_id] ?? 0) + row.weight }),"
+        },
+        {
+          "id": 7,
+          "tool": "ast-grep",
+          "rule": "http-in-loop",
+          "family": "es-en-boucle",
+          "sources": "RWEB_0021, RWEB_0047, RGESN 6.1, GSF keep-request-counts-low",
+          "file": "src/api.ts",
+          "line": 13,
+          "message": "Appel HTTP répété : une requête par élément",
+          "advice": "Regrouper en une seule requête (point d'accès par lot). À défaut, limiter le nombre d'appels simultanés.",
+          "code": "const res = await fetch(`/api${path}`, signal ? { signal } : {});"
+        },
+        {
+          "id": 8,
+          "tool": "ast-grep",
+          "rule": "await-in-loop",
+          "family": "es-en-boucle",
+          "sources": "RWEB_0007",
+          "file": "src/api.ts",
+          "line": 14,
+          "message": "Attentes l'une après l'autre dans une boucle",
+          "advice": "Si les étapes sont indépendantes : une opération groupée, sinon Promise.all. Laisser tel quel si l'ordre compte ou si le service limite le débit.",
+          "code": "return await parse<T>(res);"
+        },
+        {
+          "id": 9,
+          "tool": "ast-grep",
+          "rule": "await-in-loop",
+          "family": "es-en-boucle",
+          "sources": "RWEB_0007",
+          "file": "src/api.ts",
+          "line": 18,
+          "message": "Attentes l'une après l'autre dans une boucle",
+          "advice": "Si les étapes sont indépendantes : une opération groupée, sinon Promise.all. Laisser tel quel si l'ordre compte ou si le service limite le débit.",
+          "code": "await pause(300 * attempt);"
+        },
+        {
+          "id": 10,
+          "tool": "ast-grep",
+          "rule": "listener-without-remove",
+          "family": "fuites",
+          "sources": "RWEB_0053, react.dev (nettoyage des effets)",
+          "file": "src/hooks.ts",
+          "line": 49,
+          "message": "Écouteur ajouté dans un effet React et jamais retiré",
+          "advice": "Renvoyer une fonction de nettoyage avec removeEventListener, ou passer un signal d'AbortController.",
+          "code": "useEffect(() => {"
+        },
+        {
+          "id": 11,
+          "tool": "ast-grep",
+          "rule": "await-in-loop",
+          "family": "es-en-boucle",
+          "sources": "RWEB_0007",
+          "file": "src/ItemsPage.tsx",
+          "line": 28,
+          "message": "Attentes l'une après l'autre dans une boucle",
+          "advice": "Si les étapes sont indépendantes : une opération groupée, sinon Promise.all. Laisser tel quel si l'ordre compte ou si le service limite le débit.",
+          "code": "await postJson(`/items/${id}/move`, { to: step });"
+        }
+      ],
+      "score": {
+        "found": [
+          "D01",
+          "D06",
+          "D19"
+        ],
+        "missed": [
+          "D02",
+          "D03",
+          "D04",
+          "D05",
+          "D07",
+          "D08",
+          "D09",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18"
+        ],
+        "fooled": [
+          "L01",
+          "L02",
+          "L11",
+          "L12"
+        ],
+        "unlisted": []
+      }
+    }
+  ]
+}

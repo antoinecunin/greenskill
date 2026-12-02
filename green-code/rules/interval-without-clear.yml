@@ -1,0 +1,19 @@
+id: interval-without-clear
+language: tsx
+severity: warning
+message: "Minuteur lancé dans un effet React et jamais arrêté"
+note: "Renvoyer une fonction de nettoyage qui appelle clearInterval : sinon chaque affichage en ajoute un."
+metadata: { family: fuites, sources: "RWEB_0053, react.dev (nettoyage des effets)" }
+rule:
+  any:
+    - pattern: useEffect($$$)
+    - pattern: React.useEffect($$$)
+  has: { stopBy: end, any: [{ pattern: setInterval($$$) }, { pattern: window.setInterval($$$) }] }
+  not:
+    {
+      has:
+        {
+          stopBy: end,
+          any: [{ pattern: clearInterval($$$) }, { pattern: window.clearInterval($$$) }],
+        },
+    }

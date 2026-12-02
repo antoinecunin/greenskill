@@ -1,0 +1,17 @@
+id: throw-caught-locally
+language: tsx
+severity: warning
+message: "Exception lancée puis rattrapée dans la même fonction : elle sert de goto"
+note: "Traiter le cas directement (if, return). Créer une erreur capture la pile d'appels, ce qui coûte cher si le cas est courant."
+metadata: { family: exceptions, sources: "grille Salvia 2024" }
+rule:
+  kind: throw_statement
+  inside:
+    stopBy: { matches: function-node }
+    kind: statement_block
+    inside:
+      kind: try_statement
+      field: body
+      has: { field: handler, kind: catch_clause }
+  not:
+    inside: { stopBy: { matches: function-node }, kind: catch_clause }

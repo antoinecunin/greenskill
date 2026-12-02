@@ -1,0 +1,36 @@
+id: concat-in-loop
+language: tsx
+severity: info
+message: "Texte construit par concaténation dans une boucle"
+note: "Ne pas remplacer par un tableau + join sans mesurer : V8 optimise déjà += (contrairement à C# ou Java), et join a consommé deux fois plus à l'essai. Le vrai gain est souvent d'écrire au fil de l'eau (flux) au lieu de tout garder en mémoire."
+metadata: { family: concatenation, sources: "GCI75, grille Salvia 2024" }
+rule:
+  all:
+    - any:
+        - pattern: $S += $TEXT
+        - pattern: $S = $S + $TEXT
+    - matches: repeated
+    - any:
+        # on ajoute visiblement du texte…
+        - has:
+            {
+              field: right,
+              any:
+                [
+                  { kind: string },
+                  { kind: template_string },
+                  {
+                    kind: binary_expression,
+                    has: { stopBy: end, any: [{ kind: string }, { kind: template_string }] },
+                  },
+                ],
+            }
+        # … ou la variable a été créée comme un texte
+        - inside:
+            stopBy: end
+            has:
+              kind: lexical_declaration
+              any:
+                - pattern: let $S = ""
+                - pattern: let $S = ''
+                - pattern: let $S = ``

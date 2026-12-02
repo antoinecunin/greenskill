@@ -1,0 +1,14 @@
+id: await-in-loop
+language: tsx
+severity: info
+message: "Attentes l'une après l'autre dans une boucle"
+note: "Si les étapes sont indépendantes : une opération groupée, sinon Promise.all. Laisser tel quel si l'ordre compte ou si le service limite le débit."
+metadata: { family: es-en-boucle, sources: "RWEB_0007" }
+rule:
+  kind: await_expression
+  # seulement le corps : la liste d'un for…of est évaluée une seule fois
+  any:
+    - inside: { kind: for_statement, field: body, stopBy: { matches: function-node } }
+    - inside: { kind: for_in_statement, field: body, stopBy: { matches: function-node } }
+    - inside: { kind: while_statement, field: body, stopBy: { matches: function-node } }
+    - inside: { kind: do_statement, field: body, stopBy: { matches: function-node } }

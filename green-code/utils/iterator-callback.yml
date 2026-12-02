@@ -1,0 +1,17 @@
+# fonction passée à un parcours de tableau : liste.map(() => …)
+id: iterator-callback
+language: tsx
+rule:
+  any:
+    - kind: arrow_function
+    - kind: function_expression
+  inside:
+    kind: arguments
+    inside:
+      kind: call_expression
+      has:
+        field: function
+        kind: member_expression
+        has:
+          field: property
+          regex: ^(map|forEach|filter|flatMap|reduce|some|every|find)$

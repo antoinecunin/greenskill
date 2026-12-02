@@ -1,0 +1,10 @@
+id: http-in-loop
+valid:
+  - "const r = await fetch('/api/items?ids=' + ids.join(','));"
+  - "for (const x of await (await fetch('/api/items')).json()) show(x);"
+  - "items.map((i) => <button onClick={() => fetch('/api/' + i.id)} />);"
+invalid:
+  - "for (const id of ids) { const r = await fetch(`/api/${id}`); }"
+  - "await Promise.all(ids.map((id) => fetch(`/api/${id}`)));"
+  - "ids.forEach(async (id) => { await axios.get('/api/' + id); });"
+  - "while (next) { next = await (await fetch(next)).json(); }"

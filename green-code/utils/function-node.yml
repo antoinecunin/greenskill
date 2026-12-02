@@ -1,0 +1,8 @@
+id: function-node
+language: tsx
+rule:
+  any:
+    - { kind: function_declaration }
+    - { kind: function_expression }
+    - { kind: arrow_function }
+    - { kind: method_definition }

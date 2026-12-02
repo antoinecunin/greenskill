@@ -1,0 +1,8 @@
+id: sync-io-in-handler
+valid:
+  - "const page = readFileSync('index.html'); app.get('/', (c) => c.html(page));"
+  - "function load() { return readFileSync('a.json', 'utf8'); }"
+  - "names.map((n) => readFileSync(n));"
+invalid:
+  - "app.get('/', (c) => c.html(readFileSync('index.html', 'utf8')));"
+  - "app.post('/login', async (c) => { const h = crypto.scryptSync(p, s, 64); return c.json(h); });"

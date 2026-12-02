@@ -1,0 +1,12 @@
+id: query-in-loop
+valid:
+  - "const add = db.prepare('insert into t values (?)'); for (const x of xs) add.run(x);"
+  - "for (const row of db.prepare('select * from t').all()) show(row);"
+  - "app.get('/', (c) => c.req.query('q'));"
+  - "for (const k of keys) out.push(c.req.query(k));"
+  - "for (const m of text) re.exec(m);"
+invalid:
+  - "for (const id of ids) { users.push(db.prepare('select * from u where id = ?').get(id)); }"
+  - "const posts = await Promise.all(users.map((u) => prisma.post.findMany({ where: { userId: u.id } })));"
+  - "for (const id of ids) await pool.query('select 1 where id = $1', [id]);"
+  - "for (const id of ids) this.db.exec(`delete from t where id = ${id}`);"

@@ -1,0 +1,9 @@
+id: throw-caught-locally
+valid:
+  - "function f(x) { if (!x) throw new Error('x'); }"
+  - "try { run(); } catch (e) { throw new Error('échec', { cause: e }); }"
+  - "try { run(); } finally { if (bad) throw new Error('x'); }"
+  - "try { on(() => { throw new Error('plus tard'); }); } catch (e) { log(e); }"
+invalid:
+  - "try { const r = await load(); if (!r.ok) throw new Error('raté'); } catch (e) { setError(true); }"
+  - "try { xs.length; for (const x of xs) { if (x) { throw new Stop(); } } } catch { }"

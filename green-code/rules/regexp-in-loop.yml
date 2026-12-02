@@ -1,0 +1,12 @@
+id: regexp-in-loop
+language: tsx
+severity: warning
+message: "Expression régulière reconstruite à chaque passage"
+note: "Si le motif ne dépend pas de l'élément, créer l'expression une fois avant la boucle. Une expression littérale (/…/) n'a pas ce défaut."
+metadata: { family: calcul-repete, sources: "GCI69, RWEB_0054" }
+rule:
+  all:
+    - any:
+        - pattern: new RegExp($$$)
+        - pattern: RegExp($$$)
+    - matches: repeated

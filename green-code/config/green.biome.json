@@ -1,0 +1,4 @@
+{
+  "files": { "includes": ["**", "!**/dist", "!**/build", "!**/node_modules", "!**/*.min.js"] },
+  "linter": { "enabled": true, "rules": { "preset": "none" } }
+}

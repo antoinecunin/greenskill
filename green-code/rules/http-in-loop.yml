@@ -1,0 +1,14 @@
+id: http-in-loop
+language: tsx
+severity: warning
+message: "Appel HTTP répété : une requête par élément"
+note: "Regrouper en une seule requête (point d'accès par lot). À défaut, limiter le nombre d'appels simultanés."
+metadata:
+  { family: es-en-boucle, sources: "RWEB_0021, RWEB_0047, RGESN 6.1, GSF keep-request-counts-low" }
+rule:
+  all:
+    - any:
+        - pattern: fetch($$$)
+        - pattern: axios($$$)
+        - pattern: axios.$METHOD($$$)
+    - matches: repeated

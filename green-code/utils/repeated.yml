@@ -1,0 +1,11 @@
+# Ce nœud est exécuté une fois par élément : corps d'une boucle, ou callback d'un parcours.
+# La liste parcourue (for…of) et l'initialisation, évaluées une seule fois, n'en font pas partie.
+id: repeated
+language: tsx
+rule:
+  any:
+    - inside: { kind: for_statement, field: body, stopBy: { matches: function-node } }
+    - inside: { kind: for_in_statement, field: body, stopBy: { matches: function-node } }
+    - inside: { kind: while_statement, stopBy: { matches: function-node } }
+    - inside: { kind: do_statement, stopBy: { matches: function-node } }
+    - inside: { matches: iterator-callback, stopBy: { matches: function-node } }

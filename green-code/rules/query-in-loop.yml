@@ -1,0 +1,24 @@
+id: query-in-loop
+language: tsx
+severity: warning
+message: "Requête à la base répétée : une par élément (N+1)"
+note: "Lire : une requête avec IN (...) ou une jointure. Écrire : préparer une fois hors de la boucle, et tout mettre dans une transaction."
+metadata: { family: es-en-boucle, sources: "GCI72, RWEB_0065, WSG 3.16" }
+rule:
+  kind: call_expression
+  all:
+    - any:
+        - pattern: $DB.prepare($$$)
+        # Prisma : prisma.user.findMany(…)
+        - has:
+            {
+              field: function,
+              regex: "\\.[a-z]\\w*\\.(findMany|findUnique|findFirst|findUniqueOrThrow|findFirstOrThrow|create|update|upsert|delete)$",
+            }
+        # pilote SQL : db.query(…), this.pool.execute(…) ; pas c.req.query(…)
+        - has:
+            {
+              field: function,
+              regex: "(^|\\.|#)(db|pool|client|sql|pg|database|knex|connection|conn)\\.(query|execute|exec)$",
+            }
+    - matches: repeated

@@ -1,0 +1,6 @@
+id: url-validated-by-exception
+valid:
+  - "if (URL.canParse(text)) go(new URL(text));"
+  - "const url = new URL(request.url);"
+invalid:
+  - "function ok(t) { try { new URL(t); return true; } catch { return false; } }"

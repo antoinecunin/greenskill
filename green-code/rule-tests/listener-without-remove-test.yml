@@ -1,0 +1,6 @@
+id: listener-without-remove
+valid:
+  - "useEffect(() => { window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);"
+  - "useEffect(() => { const a = new AbortController(); window.addEventListener('resize', f, { signal: a.signal }); return () => a.abort(); }, []);"
+invalid:
+  - "useEffect(() => { window.addEventListener('scroll', onScroll); }, []);"

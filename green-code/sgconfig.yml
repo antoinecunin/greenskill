@@ -1,0 +1,8 @@
+ruleDirs: [rules]
+testConfigs:
+  - testDir: rule-tests
+utilDirs: [utils]
+# les règles sont écrites une fois, pour TSX, et s'appliquent à tout le JavaScript
+languageGlobs:
+  tsx:
+    ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.tsx"]
