@@ -15,11 +15,14 @@
  *   "ready": "/api/health",                   répond quand le serveur est prêt
  *   "requests": [{ "name": "Liste", "path": "/api/items" },
  *                { "name": "Reprise", "method": "POST", "path": "/api/x", "body": "REF-{{n}}", "count": 3 }],
- *   "pages": [{ "name": "Bilan", "path": "/", "click": ["Bilan"], "seconds": 8 }]
+ *   "pages": [{ "name": "Bilan", "path": "/", "click": ["Bilan"], "seconds": 8 },
+ *             { "name": "Décor", "path": "/", "scene": "canvas", "seconds": 8 }]
  * }
  * {{n}} est remplacé par un numéro différent à chaque demande. Les demandes qui écrivent
  * (autres que GET) sont faites `count` fois par tour, autant de fois avant qu'après.
  * Les pages demandent Playwright dans le projet.
+ * « scene » : page avec un décor animé (3D, canvas). On attend cet élément, puis que le décor
+ * s'installe, et on mesure par seconde : énergie, puce graphique, images et triangles dessinés.
  */
 import { execFileSync, execSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -41,6 +44,7 @@ import { cpus, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { compare, hasEnergy, idlePower, median, sleep, startMeter } from "./energy.mjs";
+import { countDraws, GPU_ARGS, graphicsCard, graphicsTime, processes } from "./graphics.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -266,7 +270,9 @@ async function browserFor(pages) {
     const require = createRequire(join(from, "x.js"));
     for (const name of ["playwright", "@playwright/test"]) {
       try {
-        return await require(name).chromium.launch();
+        return await require(name).chromium.launch({
+          args: pages.some((p) => p.scene) ? GPU_ARGS : [],
+        });
       } catch (e) {
         if (e.code !== "MODULE_NOT_FOUND") throw e;
       }
@@ -302,7 +308,62 @@ async function visit(browser, server, p) {
   };
 }
 
+/** Temps laissé au décor pour finir de se charger et d'apparaître. */
+const SETTLE_MS = 4000;
+
+/** Ce que coûte chaque seconde d'un décor animé, une fois installé. */
+async function watch(browser, server, p, idle) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 810 } });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(countDraws);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Performance.enable");
+    await page.goto(`http://127.0.0.1:${server.port}${p.path}`, { waitUntil: "load" });
+    await page.locator(p.scene).first().waitFor({ state: "attached" });
+    for (const label of p.click ?? []) await page.getByText(label, { exact: true }).first().click();
+    await sleep(SETTLE_MS);
+    const pids = await processes(browser);
+    const layouts = async () =>
+      (await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "LayoutCount")
+        .value;
+    const look = async () => ({
+      ...(await page.evaluate(() => window.__draws)),
+      layouts: await layouts(),
+      gpu: graphicsTime(pids.map((x) => x.id)),
+      cpu: pids.reduce((sum, x) => sum + x.cpuTime, 0),
+    });
+    const start = await look();
+    const read = startMeter();
+    await sleep((p.seconds ?? 8) * 1000);
+    const { ms, uj } = read();
+    const cpuEnd = (await processes(browser)).reduce((sum, x) => sum + x.cpuTime, 0);
+    const end = await look();
+    const frames = end.frames - start.frames;
+    return {
+      power: uj === null ? null : (uj - idle * ms) / ms / 1000, // W
+      gpu: start.gpu === null ? null : ((end.gpu - start.gpu) / ms) * 1000, // ms par seconde
+      chrome: ((cpuEnd - start.cpu) * 1e6) / ms, // ms par seconde
+      frames: (frames * 1000) / ms,
+      triangles: frames ? (end.triangles - start.triangles) / frames : 0,
+      calls: frames ? (end.calls - start.calls) / frames : 0,
+      layouts: ((end.layouts - start.layouts) * 1000) / ms,
+      pixels: end.pixels,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
 const LABELS = {
+  power: ["Puissance (processeur et puce intégrée)", "W"],
+  gpu: ["Puce graphique occupée, par seconde", "ms"],
+  chrome: ["Processeur du navigateur, par seconde", "ms"],
+  frames: ["Images dessinées par seconde", ""],
+  triangles: ["Triangles par image", ""],
+  calls: ["Ordres de dessin par image", ""],
+  layouts: ["Mises en page par seconde", ""],
+  pixels: ["Pixels du décor", ""],
   energy: ["Énergie", "mJ"],
   cpu: ["Processeur du serveur", "ms"],
   latency: ["Attente", "ms"],
@@ -321,6 +382,8 @@ const percent = (x) => {
   const digits = Math.abs(p) < 1 || (p > 99 && p < 100) ? 1 : 0;
   return `${p.toLocaleString("fr-FR", { maximumFractionDigits: digits })} %`;
 };
+
+const SCENE_KEYS = ["power", "gpu", "chrome", "frames", "triangles", "calls", "layouts", "pixels"];
 
 function table(results, keys) {
   const rows = results.flatMap((r) => [
@@ -381,8 +444,20 @@ async function main() {
     });
 
   const browser = await browserFor(config.pages);
+  let card = "";
   if (browser) {
-    for (const p of config.pages)
+    if (config.pages.some((p) => p.scene)) {
+      card = await graphicsCard(browser);
+      if (/swiftshader|llvmpipe|^$/i.test(card))
+        warnings.push(
+          `Pas de puce graphique dans ce navigateur (${card || "WebGL absent"}) : le décor est dessiné par le processeur, les chiffres des décors ne valent rien.`,
+        );
+    }
+    for (const p of config.pages.filter((p) => p.scene))
+      await scenario("scene", p.name, (before, after) =>
+        alternate(before, after, (s) => watch(browser, s, p, idle), SCENE_KEYS),
+      );
+    for (const p of config.pages.filter((p) => !p.scene))
       await scenario("page", p.name, (before, after) =>
         alternate(before, after, (s) => visit(browser, s, p), [
           "requests",
@@ -396,6 +471,7 @@ async function main() {
 
   const requests = results.filter((r) => r.kind === "request");
   const pages = results.filter((r) => r.kind === "page");
+  const scenes = results.filter((r) => r.kind === "scene");
   const report = [
     "# Mesure avant / après\n",
     `Avant : ${commit}. Après : dossier de travail. ${cpus()[0].model}, Node ${process.version}, ${new Date().toLocaleString("fr-FR")}.\n`,
@@ -411,6 +487,9 @@ async function main() {
     pages.length
       ? `## Par visite de page\n\n${table(pages, ["requests", "bytes", "browser", "server"])}`
       : "",
+    scenes.length
+      ? `## Par seconde de décor animé\n\nPuce graphique : ${card}. Si « Pixels du décor » change, le décor s'est adapté à la vitesse de la machine : les deux versions ne dessinent pas la même image.\n\n${table(scenes, SCENE_KEYS)}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -418,7 +497,7 @@ async function main() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, ".gitignore"), "*\n");
   writeFileSync(join(out, "mesure.md"), report);
-  const raw = { commit, rounds, idle, warnings, results };
+  const raw = { commit, rounds, idle, card, warnings, results };
   writeFileSync(join(out, "mesure.json"), `${JSON.stringify(raw, null, 2)}\n`);
   console.log(report);
 }
