@@ -4,7 +4,7 @@
  *   node energie/cockpit.mjs [--repo ../../Cockpit] [--rounds 10] [--essai]
  *
  * Travaille dans une copie temporaire du dépôt ; résultats dans evaluation/results/cockpit/.
- * Environ 50 minutes avec 10 tours. Machine au repos et branchée, rien d'autre ouvert.
+ * Environ 40 minutes avec 10 tours. Machine au repos et branchée, rien d'autre ouvert.
  * --essai vérifie seulement que tout démarre (une étape, un tour) et n'écrit aucun résultat.
  */
 import { execFileSync, spawnSync } from "node:child_process";
