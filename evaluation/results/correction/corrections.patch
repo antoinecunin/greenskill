@@ -1,0 +1,563 @@
+diff --git a/server/db.ts b/server/db.ts
+index 7af7cf2..d6c655e 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -43,6 +43,7 @@ const INDEXES = [
+   "CREATE INDEX donations_donor ON donations(donor_id)",
+   "CREATE INDEX items_date ON items(received_on)",
+   "CREATE INDEX items_donation ON items(donation_id)",
++  "CREATE INDEX movements_item ON movements(item_id)",
+   "CREATE INDEX events_date ON events(date)",
+   "CREATE INDEX shifts_volunteer ON shifts(volunteer_id)",
+ ];
+diff --git a/server/donations.ts b/server/donations.ts
+index 7d6581d..9897cb3 100644
+--- a/server/donations.ts
++++ b/server/donations.ts
+@@ -7,6 +7,7 @@ import { CATEGORY_CODES } from "./reference";
+ 
+ const templates = new URL("./templates/", import.meta.url);
+ const mentions = readFileSync(new URL("mentions.txt", templates), "utf8");
++const template = readFileSync(new URL("recu.txt", templates), "utf8");
+ 
+ interface DonorYear {
+   id: number;
+@@ -36,9 +37,19 @@ const addItem = db.prepare(
+    VALUES (?, ?, ?, 'arrive', ?, 0, '', '[]', ?, ?)`,
+ );
+ const addArrival = db.prepare("INSERT INTO movements (item_id, step, moved_on) VALUES (?, 'arrive', ?)");
++const selectDonationsOfMonth = db.prepare(
++  `SELECT donations.id, donors.name AS donor, received_on AS receivedOn, weight
++   FROM donations JOIN donors ON donors.id = donations.donor_id
++   WHERE received_on BETWEEN ? AND ? ORDER BY received_on, donations.id`,
++);
++// objets de tous les dons du mois en une seule requête, au lieu d'une par don
++const selectItemsOfMonth = db.prepare(
++  `SELECT items.donation_id, items.id, items.name
++   FROM items JOIN donations ON donations.id = items.donation_id
++   WHERE donations.received_on BETWEEN ? AND ? ORDER BY items.id`,
++);
+ 
+ function renderReceipt(donor: DonorYear, year: string): string {
+-  const template = readFileSync(new URL("recu.txt", templates), "utf8");
+   return (
+     template
+       .replace("{{annee}}", year)
+@@ -53,17 +64,16 @@ export const donations = new Hono()
+   .get("/", (c) => {
+     const month = c.req.query("month") ?? "";
+     if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: "Mois attendu : AAAA-MM" }, 400);
+-    const rows = db
+-      .prepare(
+-        `SELECT donations.id, donors.name AS donor, received_on AS receivedOn, weight
+-         FROM donations JOIN donors ON donors.id = donations.donor_id
+-         WHERE received_on BETWEEN ? AND ? ORDER BY received_on, donations.id`,
+-      )
+-      .all(`${month}-01`, `${month}-31`) as unknown as Omit<Donation, "items">[];
+-    const list: Donation[] = [];
+-    for (const row of rows) {
+-      const content = db.prepare("SELECT id, name FROM items WHERE donation_id = ? ORDER BY id").all(row.id);
+-      list.push({ ...row, items: content as unknown as Donation["items"] });
++    const from = `${month}-01`;
++    const to = `${month}-31`;
++    const list = selectDonationsOfMonth.all(from, to) as unknown as Donation[];
++    const byId = new Map<number, Donation>();
++    for (const donation of list) {
++      donation.items = [];
++      byId.set(donation.id, donation);
++    }
++    for (const item of selectItemsOfMonth.all(from, to) as unknown as { donation_id: number; id: number; name: string }[]) {
++      byId.get(item.donation_id)?.items.push({ id: item.id, name: item.name });
+     }
+     return c.json(list);
+   })
+diff --git a/server/events.ts b/server/events.ts
+index 7afa8c2..4b1f5a5 100644
+--- a/server/events.ts
++++ b/server/events.ts
+@@ -13,6 +13,13 @@ const selectTeam = db.prepare(
+    WHERE shifts.event_id = ? ORDER BY volunteers.name, volunteers.id`,
+ );
+ 
++const selectHours = db.prepare("SELECT COALESCE(SUM(hours), 0) AS hours FROM shifts WHERE volunteer_id = ?");
++const selectStaffing = db.prepare(
++  `SELECT events.id, COUNT(shifts.volunteer_id) AS volunteers
++   FROM events LEFT JOIN shifts ON shifts.event_id = events.id
++   WHERE events.date BETWEEN ? AND ? GROUP BY events.id`,
++);
++
+ const SLOT_HOURS: Record<string, [string, string]> = {
+   matin: ["090000", "120000"],
+   "après-midi": ["140000", "170000"],
+@@ -21,8 +28,7 @@ const SLOT_HOURS: Record<string, [string, string]> = {
+ 
+ /** Temps donné par un bénévole depuis le début. */
+ export function hoursOf(volunteerId: number): number {
+-  const select = db.prepare("SELECT COALESCE(SUM(hours), 0) AS hours FROM shifts WHERE volunteer_id = ?");
+-  return Number(select.get(volunteerId)?.hours);
++  return Number(selectHours.get(volunteerId)?.hours);
+ }
+ 
+ /** La norme iCalendar limite les lignes à 75 caractères ; la suite commence par une espace. */
+@@ -67,12 +73,20 @@ export const events = new Hono()
+   })
+   .get("/calendar.ics", (c) => {
+     let calendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Seconde Vie//FR\r\n";
++    // chaque bloc est replié une fois, au lieu de replier tout l'agenda à chaque ajout
+     for (const event of selectAllEvents.all() as unknown as EventSummary[]) {
+-      calendar = foldLines(calendar + eventBlock(event));
++      calendar += foldLines(eventBlock(event));
+     }
+     c.header("Content-Type", "text/calendar; charset=utf-8");
+     return c.body(`${calendar}END:VCALENDAR\r\n`);
+   })
++  // nombre de bénévoles par événement de la période, en une seule demande
++  .get("/staffing", (c) => {
++    const from = c.req.query("from") ?? "2024-01-01";
++    const to = c.req.query("to") ?? "2027-12-31";
++    const rows = selectStaffing.all(from, to) as unknown as { id: number; volunteers: number }[];
++    return c.json(Object.fromEntries(rows.map((row) => [row.id, row.volunteers])));
++  })
+   .get("/:id{[0-9]+}/team", (c) => {
+     const event = selectEvent.get(Number(c.req.param("id"))) as unknown as EventSummary | undefined;
+     if (!event) return c.json({ error: "Événement inconnu" }, 404);
+diff --git a/server/exports.ts b/server/exports.ts
+index 978d4e2..77229e2 100644
+--- a/server/exports.ts
++++ b/server/exports.ts
+@@ -23,7 +23,7 @@ export function csvCell(value: string | number): string {
+ export const exports = new Hono()
+   .get("/inventory.csv", (c) => {
+     const list = (selectItems.all() as unknown as ItemRow[]).map(toItem);
+-    debug(`export de l'inventaire : ${JSON.stringify(list)}`);
++    debug(() => `export de l'inventaire : ${JSON.stringify(list)}`);
+     let csv = "reference;nom;rayon;etape;poids;prix;dimensions;etiquettes\n";
+     for (const item of list) {
+       const size = item.dimensions;
+@@ -66,8 +66,6 @@ export const exports = new Hono()
+         }
+       }
+     });
+-    for (const reference of created) {
+-      record("reprise", reference);
+-    }
++    record("reprise", ...created);
+     return c.json({ created: created.length, rejected });
+   });
+diff --git a/server/items.ts b/server/items.ts
+index 2920d86..4da10bc 100644
+--- a/server/items.ts
++++ b/server/items.ts
+@@ -6,7 +6,10 @@ import { getCategories, STEPS, type Step } from "./reference";
+ 
+ const PAGE_SIZE = 50;
+ 
+-const selectItems = db.prepare("SELECT * FROM items ORDER BY received_on DESC, id DESC");
++// un filtre vide ('') n'élimine rien ; seule la page demandée est lue et convertie
++const FILTER = "WHERE (?1 = '' OR category = ?1) AND (?2 = '' OR status = ?2)";
++const selectPage = db.prepare(`SELECT * FROM items ${FILTER} ORDER BY received_on DESC, id DESC LIMIT ?3 OFFSET ?4`);
++const countItems = db.prepare(`SELECT COUNT(*) AS total FROM items ${FILTER}`);
+ const selectItem = db.prepare("SELECT * FROM items WHERE id = ?");
+ const searchItems = db.prepare(
+   "SELECT * FROM items WHERE name LIKE ? OR reference LIKE ? ORDER BY received_on DESC, id DESC LIMIT 30",
+@@ -18,32 +21,35 @@ const countByCategory = db.prepare("SELECT category, COUNT(*) AS count FROM item
+ const updateStatus = db.prepare("UPDATE items SET status = ? WHERE id = ?");
+ const addMovement = db.prepare("INSERT INTO movements (item_id, step, moved_on) VALUES (?, ?, ?)");
+ 
++const MAX_SEARCHES = 500;
++// résultats valables pour une seule révision des données : vidé dès qu'elles changent, et borné
+ const searches = new Map<string, Item[]>();
++let searchesVersion = dataVersion();
+ 
+ function search(text: string): Item[] {
+-  const key = `${dataVersion()}|${text}`;
+-  const known = searches.get(key);
++  if (searchesVersion !== dataVersion() || searches.size >= MAX_SEARCHES) {
++    searches.clear();
++    searchesVersion = dataVersion();
++  }
++  const known = searches.get(text);
+   if (known) return known;
+   const rows = searchItems.all(`%${text}%`, `%${text}%`) as unknown as ItemRow[];
+   const found = rows.map(toItem);
+-  searches.set(key, found);
++  searches.set(text, found);
+   return found;
+ }
+ 
+ export const items = new Hono()
+   .get("/", (c) => {
+-    const category = c.req.query("category");
+-    const status = c.req.query("status");
++    const category = c.req.query("category") ?? "";
++    const status = c.req.query("status") ?? "";
+     const page = Math.max(1, Number.parseInt(c.req.query("page") ?? "1", 10) || 1);
+-    const all = (selectItems.all() as unknown as ItemRow[]).map(toItem);
+-    const matching = all.filter(
+-      (item) => (!category || item.category === category) && (!status || item.status === status),
+-    );
+-    const start = (page - 1) * PAGE_SIZE;
++    const rows = selectPage.all(category, status, PAGE_SIZE, (page - 1) * PAGE_SIZE) as unknown as ItemRow[];
++    const total = Number(countItems.get(category, status)?.total);
+     return c.json({
+-      items: matching.slice(start, start + PAGE_SIZE),
+-      total: matching.length,
+-      pages: Math.ceil(matching.length / PAGE_SIZE),
++      items: rows.map(toItem),
++      total,
++      pages: Math.ceil(total / PAGE_SIZE),
+     });
+   })
+   .get("/categories", (c) => {
+diff --git a/server/journal.ts b/server/journal.ts
+index c0e4288..48457c6 100644
+--- a/server/journal.ts
++++ b/server/journal.ts
+@@ -1,4 +1,4 @@
+-import { readFileSync, writeFileSync } from "node:fs";
++import { writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { Hono } from "hono";
+@@ -11,22 +11,22 @@ export interface JournalEntry {
+ }
+ 
+ const file = process.env.JOURNAL_FILE ?? join(tmpdir(), `recyclerie-journal-${process.pid}.json`);
++// le fichier est vidé au démarrage : la copie en mémoire fait foi, inutile de le relire
++const entries: JournalEntry[] = [];
+ writeFileSync(file, "[]");
+ 
+-function readJournal(): JournalEntry[] {
+-  return JSON.parse(readFileSync(file, "utf8")) as JournalEntry[];
+-}
+-
+-export function record(action: string, detail: string) {
+-  const entries = readJournal();
+-  entries.push({ at: new Date().toISOString(), action, detail });
++/** Ajoute une ou plusieurs entrées et réécrit le fichier une seule fois. */
++export function record(action: string, ...details: string[]) {
++  if (details.length === 0) return;
++  const at = new Date().toISOString();
++  for (const detail of details) entries.push({ at, action, detail });
+   writeFileSync(file, JSON.stringify(entries));
+ }
+ 
+-/** Traces de mise au point, affichées seulement avec DEBUG=1. */
+-export function debug(message: string) {
++/** Traces de mise au point, affichées seulement avec DEBUG=1. Le message n'est construit qu'à ce moment-là. */
++export function debug(message: () => string) {
+   if (process.env.DEBUG !== "1") return;
+-  process.stderr.write(`[recyclerie] ${message}\n`);
++  process.stderr.write(`[recyclerie] ${message()}\n`);
+ }
+ 
+-export const journal = new Hono().get("/", (c) => c.json(readJournal().slice(-20).reverse()));
++export const journal = new Hono().get("/", (c) => c.json(entries.slice(-20).reverse()));
+diff --git a/server/model.ts b/server/model.ts
+index 508fa58..71b3281 100644
+--- a/server/model.ts
++++ b/server/model.ts
+@@ -64,31 +64,27 @@ export interface TeamMember {
+   hours: number;
+ }
+ 
+-/** "80x40x35" (en centimètres) */
+-function parseDimensions(text: string): Dimensions {
++/** "80x40x35" (en centimètres) ; `null` si le texte est vide ou illisible. */
++export function readDimensions(text: string): Dimensions | null {
+   const match = /^(\d+)x(\d+)x(\d+)$/.exec(text);
+-  if (!match) throw new Error(`Dimensions illisibles : « ${text} »`);
++  if (!match) return null;
+   return { width: Number(match[1]), depth: Number(match[2]), height: Number(match[3]) };
+ }
+ 
+-export function readDimensions(text: string): Dimensions | null {
+-  try {
+-    return parseDimensions(text);
+-  } catch {
+-    return null;
+-  }
+-}
+-
+ /** Les étiquettes sont en JSON depuis la v2, les fiches plus anciennes ont une liste à virgules. */
+ export function readTags(text: string): string[] {
+-  try {
+-    return JSON.parse(text) as string[];
+-  } catch {
+-    return text
+-      .split(",")
+-      .map((tag) => tag.trim())
+-      .filter((tag) => tag !== "");
++  // seul le format JSON commence par « [ » : on évite de lever une exception pour chaque ancienne fiche
++  if (text.startsWith("[")) {
++    try {
++      return JSON.parse(text) as string[];
++    } catch {
++      // liste à virgules qui commence par un crochet : lue comme telle ci-dessous
++    }
+   }
++  return text
++    .split(",")
++    .map((tag) => tag.trim())
++    .filter((tag) => tag !== "");
+ }
+ 
+ export function toItem(row: ItemRow): Item {
+diff --git a/server/reference.ts b/server/reference.ts
+index 2e58d1c..bbe1de0 100644
+--- a/server/reference.ts
++++ b/server/reference.ts
+@@ -37,9 +37,10 @@ export function getCategories(): Category[] {
+   return structuredClone(CATEGORIES);
+ }
+ 
++const LABELS = new Map(CATEGORIES.map((category) => [category.code, category.label]));
++
+ export function categoryLabel(code: string): string {
+-  const category = getCategories().find((c) => c.code === code);
+-  return category ? category.label : "Divers";
++  return LABELS.get(code) ?? "Divers";
+ }
+ 
+ export interface OpeningDay {
+diff --git a/server/stats.ts b/server/stats.ts
+index bcc32ed..2aa2c30 100644
+--- a/server/stats.ts
++++ b/server/stats.ts
+@@ -1,12 +1,12 @@
+ import { Hono } from "hono";
+ import { dataVersion, db } from "./db";
+-import { hoursOf } from "./events";
+ 
+ interface StockRow {
+   id: number;
+   reference: string;
+   name: string;
+   received_on: string;
++  last_move: string | null;
+ }
+ 
+ interface YearReport {
+@@ -21,11 +21,17 @@ const selectSummary = db.prepare(`
+          (SELECT ROUND(SUM(weight), 1) FROM donations) AS weight`);
+ const selectDonations = db.prepare("SELECT donor_id, weight FROM donations ORDER BY id");
+ const selectDonors = db.prepare("SELECT id, name, city FROM donors");
++// dernier mouvement de chaque objet en rayon, calculé par la base (index movements_item)
+ const selectStock = db.prepare(
+-  "SELECT id, reference, name, received_on FROM items WHERE status = 'en_rayon' ORDER BY id",
++  `SELECT items.id, items.reference, items.name, items.received_on, MAX(movements.moved_on) AS last_move
++   FROM items LEFT JOIN movements ON movements.item_id = items.id
++   WHERE items.status = 'en_rayon' GROUP BY items.id ORDER BY items.id`,
++);
++const selectVolunteers = db.prepare(
++  `SELECT volunteers.id, volunteers.name, volunteers.skill, COALESCE(SUM(shifts.hours), 0) AS hours
++   FROM volunteers LEFT JOIN shifts ON shifts.volunteer_id = volunteers.id
++   GROUP BY volunteers.id ORDER BY volunteers.id`,
+ );
+-const selectMoves = db.prepare("SELECT item_id, moved_on FROM movements");
+-const selectVolunteers = db.prepare("SELECT id, name, skill FROM volunteers ORDER BY id");
+ const selectMonths = db.prepare(`
+   SELECT substr(received_on, 1, 7) AS month, COUNT(*) AS donations, ROUND(SUM(weight), 1) AS weight
+   FROM donations WHERE received_on BETWEEN ? AND ? GROUP BY month ORDER BY month`);
+@@ -50,10 +56,8 @@ export const stats = new Hono()
+   })
+   .get("/donors", (c) => {
+     const rows = selectDonations.all() as unknown as { donor_id: number; weight: number }[];
+-    const totals = rows.reduce<Record<number, number>>(
+-      (acc, row) => ({ ...acc, [row.donor_id]: (acc[row.donor_id] ?? 0) + row.weight }),
+-      {},
+-    );
++    const totals: Record<number, number> = {};
++    for (const row of rows) totals[row.donor_id] = (totals[row.donor_id] ?? 0) + row.weight;
+     const donors = selectDonors.all() as unknown as { id: number; name: string; city: string }[];
+     const ranking = donors
+       .map((donor) => ({ ...donor, weight: Math.round((totals[donor.id] ?? 0) * 10) / 10 }))
+@@ -63,19 +67,16 @@ export const stats = new Hono()
+   .get("/dormant", (c) => {
+     const before = c.req.query("before") ?? "2024-07-01";
+     const stock = selectStock.all() as unknown as StockRow[];
+-    const moves = selectMoves.all() as unknown as { item_id: number; moved_on: string }[];
+     const dormant = [];
+     for (const item of stock) {
+-      const dates = moves.filter((move) => move.item_id === item.id).map((move) => move.moved_on);
+-      const last = dates.reduce((latest, date) => (date > latest ? date : latest), item.received_on);
++      const last = item.last_move !== null && item.last_move > item.received_on ? item.last_move : item.received_on;
+       if (last < before) dormant.push({ id: item.id, reference: item.reference, name: item.name, last });
+     }
+     dormant.sort((a, b) => (a.last === b.last ? a.id - b.id : a.last < b.last ? -1 : 1));
+     return c.json({ total: dormant.length, items: dormant.slice(0, 20) });
+   })
+   .get("/volunteers", (c) => {
+-    const volunteers = selectVolunteers.all() as unknown as { id: number; name: string; skill: string }[];
+-    const board = volunteers.map((volunteer) => ({ ...volunteer, hours: hoursOf(volunteer.id) }));
++    const board = selectVolunteers.all() as unknown as { id: number; name: string; skill: string; hours: number }[];
+     board.sort((a, b) => b.hours - a.hours || a.id - b.id);
+     return c.json(board.slice(0, 10));
+   });
+diff --git a/src/App.tsx b/src/App.tsx
+index f02bfbf..f6ea7b9 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -15,15 +15,20 @@ type Tab = (typeof TABS)[number]["id"];
+ 
+ const clock = new Intl.DateTimeFormat("fr-FR", { timeStyle: "medium" });
+ 
++/** Horloge isolée : son rafraîchissement chaque seconde ne redessine pas la rubrique ouverte. */
++function Clock() {
++  const now = useNow(1000);
++  return <time dateTime={now.toISOString()}>{clock.format(now)}</time>;
++}
++
+ export function App() {
+   const [tab, setTab] = useState<Tab>("items");
+-  const now = useNow(1000);
+ 
+   return (
+     <>
+       <header>
+         <h1>Recyclerie Seconde Vie</h1>
+-        <time dateTime={now.toISOString()}>{clock.format(now)}</time>
++        <Clock />
+         <nav aria-label="Rubriques">
+           {TABS.map(({ id, label }) => (
+             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+diff --git a/src/EventsPage.tsx b/src/EventsPage.tsx
+index 2ff2494..8a663b4 100644
+--- a/src/EventsPage.tsx
++++ b/src/EventsPage.tsx
+@@ -1,16 +1,9 @@
+-import { useEffect, useState } from "react";
+-import type { EventSummary, TeamMember } from "../server/model";
++import { useState } from "react";
++import type { EventSummary } from "../server/model";
+ import type { OpeningDay } from "../server/reference";
+-import { getJson } from "./api";
+ import { formatDate, mondayOf, plural } from "./format";
+ import { useApi, useNow } from "./hooks";
+ 
+-interface Team {
+-  event: number;
+-  capacity: number;
+-  team: TeamMember[];
+-}
+-
+ interface Week {
+   opening: OpeningDay[];
+   events: EventSummary[];
+@@ -67,18 +60,11 @@ function WeekGrid({ week }: { week: Week }) {
+ export function EventsPage() {
+   const [year, setYear] = useState("2026");
+   const [monday] = useState(() => mondayOf(new Date()));
+-  const [teams, setTeams] = useState<Record<number, Team>>({});
++  const period = `from=${year}-01-01&to=${year}-12-31`;
+   const week = useApi<Week>(`/events/week?monday=${monday}`);
+-  const { data: events, error } = useApi<EventSummary[]>(`/events?from=${year}-01-01&to=${year}-12-31`);
+-
+-  useEffect(() => {
+-    if (!events) return;
+-    const controller = new AbortController();
+-    Promise.all(events.map((event) => getJson<Team>(`/events/${event.id}/team`, controller.signal)))
+-      .then((loaded) => setTeams(Object.fromEntries(loaded.map((team) => [team.event, team]))))
+-      .catch(() => setTeams({}));
+-    return () => controller.abort();
+-  }, [events]);
++  const { data: events, error } = useApi<EventSummary[]>(`/events?${period}`);
++  // une seule demande pour toute l'année, au lieu d'une équipe complète par événement
++  const staffing = useApi<Record<number, number>>(`/events/staffing?${period}`).data ?? {};
+ 
+   return (
+     <section>
+@@ -101,7 +87,7 @@ export function EventsPage() {
+             <br />
+             {formatDate(event.date)}, {event.slot}
+             <br />
+-            {plural(teams[event.id]?.team.length ?? 0, "bénévole")} pour {event.capacity} places
++            {plural(staffing[event.id] ?? 0, "bénévole")} pour {event.capacity} places
+           </li>
+         ))}
+       </ul>
+diff --git a/src/StatsPage.tsx b/src/StatsPage.tsx
+index b472703..8816147 100644
+--- a/src/StatsPage.tsx
++++ b/src/StatsPage.tsx
+@@ -57,9 +57,17 @@ export function StatsPage() {
+         .then(setBoard)
+         .catch((reason: Error) => setError(reason.message));
+     };
++    // pas de relecture tant que l'onglet est caché ; relecture immédiate quand il redevient visible
++    const tick = () => {
++      if (!document.hidden) refresh();
++    };
+     refresh();
+-    const timer = setInterval(refresh, 3000);
+-    return () => clearInterval(timer);
++    const timer = setInterval(tick, 3000);
++    document.addEventListener("visibilitychange", tick);
++    return () => {
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", tick);
++    };
+   }, []);
+ 
+   if (!board) return <p>{error || "Chargement du bilan…"}</p>;
+diff --git a/src/format.ts b/src/format.ts
+index 134b7a2..df9c57b 100644
+--- a/src/format.ts
++++ b/src/format.ts
+@@ -5,16 +5,17 @@ export const formatPrice = (price: number) => euros.format(price);
+ 
+ export const formatWeight = (weight: number) => `${kilos.format(weight)} kg`;
+ 
++const days = new Intl.DateTimeFormat("fr-FR", {
++  weekday: "short",
++  day: "numeric",
++  month: "short",
++  year: "numeric",
++  timeZone: "UTC",
++});
++
+ /** "2026-12-03" devient "jeu. 3 déc. 2026" */
+ export function formatDate(date: string): string {
+-  const formatter = new Intl.DateTimeFormat("fr-FR", {
+-    weekday: "short",
+-    day: "numeric",
+-    month: "short",
+-    year: "numeric",
+-    timeZone: "UTC",
+-  });
+-  return formatter.format(new Date(date));
++  return days.format(new Date(date));
+ }
+ 
+ export function plural(count: number, word: string): string {
+diff --git a/src/hooks.ts b/src/hooks.ts
+index 5ad86d9..d7da9db 100644
+--- a/src/hooks.ts
++++ b/src/hooks.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { getJson } from "./api";
+ 
+ interface Loaded<T> {
+@@ -46,11 +46,16 @@ export function useSettled<T>(value: T, delayMs: number): T {
+ 
+ /** Raccourci clavier global, ignoré pendant la saisie dans un champ. */
+ export function useShortcut(key: string, action: () => void) {
++  // la dernière action est gardée de côté : l'écouteur n'est posé qu'une fois par touche, et retiré ensuite
++  const latest = useRef(action);
++  latest.current = action;
+   useEffect(() => {
+-    document.addEventListener("keydown", (event) => {
++    const listener = (event: KeyboardEvent) => {
+       if (event.key !== key || event.target instanceof HTMLInputElement) return;
+       event.preventDefault();
+-      action();
+-    });
+-  }, [key, action]);
++      latest.current();
++    };
++    document.addEventListener("keydown", listener);
++    return () => document.removeEventListener("keydown", listener);
++  }, [key]);
+ }

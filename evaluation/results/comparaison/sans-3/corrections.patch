@@ -1,0 +1,624 @@
+diff --git a/server/db.ts b/server/db.ts
+index 7af7cf2..95b7b62 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -45,6 +45,7 @@ const INDEXES = [
+   "CREATE INDEX items_donation ON items(donation_id)",
+   "CREATE INDEX events_date ON events(date)",
+   "CREATE INDEX shifts_volunteer ON shifts(volunteer_id)",
++  "CREATE INDEX movements_item ON movements(item_id)",
+ ];
+ 
+ const FIRST_NAMES = ["Awa", "Bruno", "Chloé", "Driss", "Élise", "Farid", "Gaëlle", "Hugo", "Inès", "Jules", "Katia"];
+diff --git a/server/donations.ts b/server/donations.ts
+index 7d6581d..214c2b4 100644
+--- a/server/donations.ts
++++ b/server/donations.ts
+@@ -7,6 +7,7 @@ import { CATEGORY_CODES } from "./reference";
+ 
+ const templates = new URL("./templates/", import.meta.url);
+ const mentions = readFileSync(new URL("mentions.txt", templates), "utf8");
++const receipt = readFileSync(new URL("recu.txt", templates), "utf8");
+ 
+ interface DonorYear {
+   id: number;
+@@ -28,6 +29,16 @@ const DONOR_YEAR = `
+   WHERE donations.received_on BETWEEN ? AND ?`;
+ const selectDonorsOfYear = db.prepare(`${DONOR_YEAR} GROUP BY donors.id ORDER BY donors.id`);
+ const selectDonorYear = db.prepare(`${DONOR_YEAR} AND donors.id = ? GROUP BY donors.id`);
++const selectDonationsOfMonth = db.prepare(
++  `SELECT donations.id, donors.name AS donor, received_on AS receivedOn, weight
++   FROM donations JOIN donors ON donors.id = donations.donor_id
++   WHERE received_on BETWEEN ? AND ? ORDER BY received_on, donations.id`,
++);
++const selectItemsOfMonth = db.prepare(
++  `SELECT items.id, items.name, items.donation_id AS donationId
++   FROM donations JOIN items ON items.donation_id = donations.id
++   WHERE donations.received_on BETWEEN ? AND ? ORDER BY items.id`,
++);
+ const selectDonor = db.prepare("SELECT id FROM donors WHERE id = ?");
+ const selectLastItemId = db.prepare("SELECT MAX(id) AS id FROM items");
+ const addDonation = db.prepare("INSERT INTO donations (donor_id, received_on, weight) VALUES (?, ?, ?)");
+@@ -38,9 +49,8 @@ const addItem = db.prepare(
+ const addArrival = db.prepare("INSERT INTO movements (item_id, step, moved_on) VALUES (?, 'arrive', ?)");
+ 
+ function renderReceipt(donor: DonorYear, year: string): string {
+-  const template = readFileSync(new URL("recu.txt", templates), "utf8");
+   return (
+-    template
++    receipt
+       .replace("{{annee}}", year)
+       .replace("{{nom}}", donor.name)
+       .replace("{{ville}}", donor.city)
+@@ -53,19 +63,17 @@ export const donations = new Hono()
+   .get("/", (c) => {
+     const month = c.req.query("month") ?? "";
+     if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: "Mois attendu : AAAA-MM" }, 400);
+-    const rows = db
+-      .prepare(
+-        `SELECT donations.id, donors.name AS donor, received_on AS receivedOn, weight
+-         FROM donations JOIN donors ON donors.id = donations.donor_id
+-         WHERE received_on BETWEEN ? AND ? ORDER BY received_on, donations.id`,
+-      )
+-      .all(`${month}-01`, `${month}-31`) as unknown as Omit<Donation, "items">[];
+-    const list: Donation[] = [];
+-    for (const row of rows) {
+-      const content = db.prepare("SELECT id, name FROM items WHERE donation_id = ? ORDER BY id").all(row.id);
+-      list.push({ ...row, items: content as unknown as Donation["items"] });
++    const range = [`${month}-01`, `${month}-31`];
++    const rows = selectDonationsOfMonth.all(...range) as unknown as Omit<Donation, "items">[];
++    // tous les objets du mois en une requête, rangés par don
++    const contents = new Map<number, Donation["items"]>();
++    for (const item of selectItemsOfMonth.all(...range) as unknown as { id: number; name: string; donationId: number }[]) {
++      const content = contents.get(item.donationId);
++      const entry = { id: item.id, name: item.name };
++      if (content) content.push(entry);
++      else contents.set(item.donationId, [entry]);
+     }
+-    return c.json(list);
++    return c.json(rows.map((row): Donation => ({ ...row, items: contents.get(row.id) ?? [] })));
+   })
+   .get("/receipts", (c) => {
+     const year = c.req.query("year") ?? "";
+diff --git a/server/events.ts b/server/events.ts
+index 7afa8c2..b7aa5d0 100644
+--- a/server/events.ts
++++ b/server/events.ts
+@@ -12,6 +12,12 @@ const selectTeam = db.prepare(
+    FROM shifts JOIN volunteers ON volunteers.id = shifts.volunteer_id
+    WHERE shifts.event_id = ? ORDER BY volunteers.name, volunteers.id`,
+ );
++const selectTeamSizes = db.prepare(
++  `SELECT events.id, COUNT(shifts.volunteer_id) AS size
++   FROM events LEFT JOIN shifts ON shifts.event_id = events.id
++   WHERE events.date BETWEEN ? AND ? GROUP BY events.id`,
++);
++const selectHours = db.prepare("SELECT COALESCE(SUM(hours), 0) AS hours FROM shifts WHERE volunteer_id = ?");
+ 
+ const SLOT_HOURS: Record<string, [string, string]> = {
+   matin: ["090000", "120000"],
+@@ -21,8 +27,7 @@ const SLOT_HOURS: Record<string, [string, string]> = {
+ 
+ /** Temps donné par un bénévole depuis le début. */
+ export function hoursOf(volunteerId: number): number {
+-  const select = db.prepare("SELECT COALESCE(SUM(hours), 0) AS hours FROM shifts WHERE volunteer_id = ?");
+-  return Number(select.get(volunteerId)?.hours);
++  return Number(selectHours.get(volunteerId)?.hours);
+ }
+ 
+ /** La norme iCalendar limite les lignes à 75 caractères ; la suite commence par une espace. */
+@@ -66,12 +71,17 @@ export const events = new Hono()
+     return c.json({ opening: openingWeek(monday), events: planned });
+   })
+   .get("/calendar.ics", (c) => {
+-    let calendar = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Seconde Vie//FR\r\n";
+-    for (const event of selectAllEvents.all() as unknown as EventSummary[]) {
+-      calendar = foldLines(calendar + eventBlock(event));
+-    }
++    // chaque bloc est replié une seule fois (et non tout l'agenda à chaque événement)
++    const blocks = (selectAllEvents.all() as unknown as EventSummary[]).map((event) => foldLines(eventBlock(event)));
+     c.header("Content-Type", "text/calendar; charset=utf-8");
+-    return c.body(`${calendar}END:VCALENDAR\r\n`);
++    return c.body(`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Seconde Vie//FR\r\n${blocks.join("")}END:VCALENDAR\r\n`);
++  })
++  // nombre de bénévoles de chaque événement de la période, en une seule requête
++  .get("/team-sizes", (c) => {
++    const from = c.req.query("from") ?? "2024-01-01";
++    const to = c.req.query("to") ?? "2027-12-31";
++    const rows = selectTeamSizes.all(from, to) as unknown as { id: number; size: number }[];
++    return c.json(Object.fromEntries(rows.map((row) => [row.id, row.size])) as Record<number, number>);
+   })
+   .get("/:id{[0-9]+}/team", (c) => {
+     const event = selectEvent.get(Number(c.req.param("id"))) as unknown as EventSummary | undefined;
+diff --git a/server/exports.ts b/server/exports.ts
+index 978d4e2..45c7573 100644
+--- a/server/exports.ts
++++ b/server/exports.ts
+@@ -23,16 +23,19 @@ export function csvCell(value: string | number): string {
+ export const exports = new Hono()
+   .get("/inventory.csv", (c) => {
+     const list = (selectItems.all() as unknown as ItemRow[]).map(toItem);
+-    debug(`export de l'inventaire : ${JSON.stringify(list)}`);
+-    let csv = "reference;nom;rayon;etape;poids;prix;dimensions;etiquettes\n";
++    debug(() => `export de l'inventaire : ${JSON.stringify(list)}`);
++    const lines = ["reference;nom;rayon;etape;poids;prix;dimensions;etiquettes"];
+     for (const item of list) {
+       const size = item.dimensions;
+-      csv += `${item.reference};${csvCell(item.name)};${csvCell(item.categoryLabel)};${STEP_LABELS[item.status]};`;
+-      csv += `${item.weight};${item.price.toFixed(2)};`;
+-      csv += `${size ? `${size.width}x${size.depth}x${size.height}` : ""};${csvCell(item.tags.join(", "))}\n`;
++      lines.push(
++        `${item.reference};${csvCell(item.name)};${csvCell(item.categoryLabel)};${STEP_LABELS[item.status]};` +
++          `${item.weight};${item.price.toFixed(2)};` +
++          `${size ? `${size.width}x${size.depth}x${size.height}` : ""};${csvCell(item.tags.join(", "))}`,
++      );
+     }
++    lines.push("");
+     c.header("Content-Type", "text/csv; charset=utf-8");
+-    return c.body(csv);
++    return c.body(lines.join("\n"));
+   })
+   // Reprise d'un tableur : reference;nom;rayon;poids;prix
+   .post("/inventory.csv", async (c) => {
+@@ -66,8 +69,6 @@ export const exports = new Hono()
+         }
+       }
+     });
+-    for (const reference of created) {
+-      record("reprise", reference);
+-    }
++    if (created.length > 0) record("reprise", ...created);
+     return c.json({ created: created.length, rejected });
+   });
+diff --git a/server/items.ts b/server/items.ts
+index 2920d86..f231637 100644
+--- a/server/items.ts
++++ b/server/items.ts
+@@ -6,7 +6,12 @@ import { getCategories, STEPS, type Step } from "./reference";
+ 
+ const PAGE_SIZE = 50;
+ 
+-const selectItems = db.prepare("SELECT * FROM items ORDER BY received_on DESC, id DESC");
++// filtres facultatifs : une chaîne vide veut dire « tous »
++const FILTER = "(:category = '' OR category = :category) AND (:status = '' OR status = :status)";
++const selectPage = db.prepare(
++  `SELECT * FROM items WHERE ${FILTER} ORDER BY received_on DESC, id DESC LIMIT :limit OFFSET :offset`,
++);
++const countItems = db.prepare(`SELECT COUNT(*) AS total FROM items WHERE ${FILTER}`);
+ const selectItem = db.prepare("SELECT * FROM items WHERE id = ?");
+ const searchItems = db.prepare(
+   "SELECT * FROM items WHERE name LIKE ? OR reference LIKE ? ORDER BY received_on DESC, id DESC LIMIT 30",
+@@ -18,32 +23,38 @@ const countByCategory = db.prepare("SELECT category, COUNT(*) AS count FROM item
+ const updateStatus = db.prepare("UPDATE items SET status = ? WHERE id = ?");
+ const addMovement = db.prepare("INSERT INTO movements (item_id, step, moved_on) VALUES (?, ?, ?)");
+ 
++/** Résultats des recherches récentes, valables tant que les données n'ont pas changé. */
++const MAX_SEARCHES = 500;
+ const searches = new Map<string, Item[]>();
++let searchesVersion = dataVersion();
+ 
+ function search(text: string): Item[] {
+-  const key = `${dataVersion()}|${text}`;
+-  const known = searches.get(key);
++  if (searchesVersion !== dataVersion()) {
++    // les résultats d'une version précédente ne resserviront plus
++    searches.clear();
++    searchesVersion = dataVersion();
++  }
++  const known = searches.get(text);
+   if (known) return known;
+   const rows = searchItems.all(`%${text}%`, `%${text}%`) as unknown as ItemRow[];
+   const found = rows.map(toItem);
+-  searches.set(key, found);
++  if (searches.size >= MAX_SEARCHES) searches.delete(searches.keys().next().value as string);
++  searches.set(text, found);
+   return found;
+ }
+ 
+ export const items = new Hono()
+   .get("/", (c) => {
+-    const category = c.req.query("category");
+-    const status = c.req.query("status");
++    const filters = { category: c.req.query("category") ?? "", status: c.req.query("status") ?? "" };
+     const page = Math.max(1, Number.parseInt(c.req.query("page") ?? "1", 10) || 1);
+-    const all = (selectItems.all() as unknown as ItemRow[]).map(toItem);
+-    const matching = all.filter(
+-      (item) => (!category || item.category === category) && (!status || item.status === status),
+-    );
++    const total = Number(countItems.get(filters)?.total);
+     const start = (page - 1) * PAGE_SIZE;
++    // seule la page demandée est lue et convertie
++    const rows = start < total ? (selectPage.all({ ...filters, limit: PAGE_SIZE, offset: start }) as unknown as ItemRow[]) : [];
+     return c.json({
+-      items: matching.slice(start, start + PAGE_SIZE),
+-      total: matching.length,
+-      pages: Math.ceil(matching.length / PAGE_SIZE),
++      items: rows.map(toItem),
++      total,
++      pages: Math.ceil(total / PAGE_SIZE),
+     });
+   })
+   .get("/categories", (c) => {
+diff --git a/server/journal.ts b/server/journal.ts
+index c0e4288..55976eb 100644
+--- a/server/journal.ts
++++ b/server/journal.ts
+@@ -1,4 +1,4 @@
+-import { readFileSync, writeFileSync } from "node:fs";
++import { writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { Hono } from "hono";
+@@ -11,22 +11,22 @@ export interface JournalEntry {
+ }
+ 
+ const file = process.env.JOURNAL_FILE ?? join(tmpdir(), `recyclerie-journal-${process.pid}.json`);
++// Le fichier est recréé vide au démarrage et n'est écrit que par ce module :
++// on garde donc sa copie en mémoire plutôt que de le relire à chaque fois.
++const entries: JournalEntry[] = [];
+ writeFileSync(file, "[]");
+ 
+-function readJournal(): JournalEntry[] {
+-  return JSON.parse(readFileSync(file, "utf8")) as JournalEntry[];
+-}
+-
+-export function record(action: string, detail: string) {
+-  const entries = readJournal();
+-  entries.push({ at: new Date().toISOString(), action, detail });
++/** Ajoute une ou plusieurs entrées, puis met le fichier à jour en une seule écriture. */
++export function record(action: string, ...details: string[]) {
++  const at = new Date().toISOString();
++  for (const detail of details) entries.push({ at, action, detail });
+   writeFileSync(file, JSON.stringify(entries));
+ }
+ 
+-/** Traces de mise au point, affichées seulement avec DEBUG=1. */
+-export function debug(message: string) {
++/** Traces de mise au point, affichées seulement avec DEBUG=1 ; le message n'est construit qu'à ce moment-là. */
++export function debug(message: string | (() => string)) {
+   if (process.env.DEBUG !== "1") return;
+-  process.stderr.write(`[recyclerie] ${message}\n`);
++  process.stderr.write(`[recyclerie] ${typeof message === "function" ? message() : message}\n`);
+ }
+ 
+-export const journal = new Hono().get("/", (c) => c.json(readJournal().slice(-20).reverse()));
++export const journal = new Hono().get("/", (c) => c.json(entries.slice(-20).reverse()));
+diff --git a/server/model.ts b/server/model.ts
+index 508fa58..18f0be9 100644
+--- a/server/model.ts
++++ b/server/model.ts
+@@ -64,31 +64,31 @@ export interface TeamMember {
+   hours: number;
+ }
+ 
+-/** "80x40x35" (en centimètres) */
+-function parseDimensions(text: string): Dimensions {
+-  const match = /^(\d+)x(\d+)x(\d+)$/.exec(text);
+-  if (!match) throw new Error(`Dimensions illisibles : « ${text} »`);
+-  return { width: Number(match[1]), depth: Number(match[2]), height: Number(match[3]) };
+-}
++const DIMENSIONS = /^(\d+)x(\d+)x(\d+)$/;
+ 
++/** "80x40x35" (en centimètres) ; null si illisible */
+ export function readDimensions(text: string): Dimensions | null {
+-  try {
+-    return parseDimensions(text);
+-  } catch {
+-    return null;
+-  }
++  const match = DIMENSIONS.exec(text);
++  if (!match) return null;
++  return { width: Number(match[1]), depth: Number(match[2]), height: Number(match[3]) };
+ }
+ 
++/** Premier caractère possible d'un texte JSON (hors espaces) : sinon, inutile d'essayer de le lire. */
++const JSON_START = /^\s*[[{"\-0-9tfn]/;
++
+ /** Les étiquettes sont en JSON depuis la v2, les fiches plus anciennes ont une liste à virgules. */
+ export function readTags(text: string): string[] {
+-  try {
+-    return JSON.parse(text) as string[];
+-  } catch {
+-    return text
+-      .split(",")
+-      .map((tag) => tag.trim())
+-      .filter((tag) => tag !== "");
++  if (JSON_START.test(text)) {
++    try {
++      return JSON.parse(text) as string[];
++    } catch {
++      // ancien format, lu ci-dessous
++    }
+   }
++  return text
++    .split(",")
++    .map((tag) => tag.trim())
++    .filter((tag) => tag !== "");
+ }
+ 
+ export function toItem(row: ItemRow): Item {
+diff --git a/server/reference.ts b/server/reference.ts
+index 2e58d1c..bbe1de0 100644
+--- a/server/reference.ts
++++ b/server/reference.ts
+@@ -37,9 +37,10 @@ export function getCategories(): Category[] {
+   return structuredClone(CATEGORIES);
+ }
+ 
++const LABELS = new Map(CATEGORIES.map((category) => [category.code, category.label]));
++
+ export function categoryLabel(code: string): string {
+-  const category = getCategories().find((c) => c.code === code);
+-  return category ? category.label : "Divers";
++  return LABELS.get(code) ?? "Divers";
+ }
+ 
+ export interface OpeningDay {
+diff --git a/server/stats.ts b/server/stats.ts
+index bcc32ed..68380ea 100644
+--- a/server/stats.ts
++++ b/server/stats.ts
+@@ -1,12 +1,11 @@
+ import { Hono } from "hono";
+ import { dataVersion, db } from "./db";
+-import { hoursOf } from "./events";
+ 
+-interface StockRow {
++interface DormantRow {
+   id: number;
+   reference: string;
+   name: string;
+-  received_on: string;
++  last: string;
+ }
+ 
+ interface YearReport {
+@@ -21,11 +20,17 @@ const selectSummary = db.prepare(`
+          (SELECT ROUND(SUM(weight), 1) FROM donations) AS weight`);
+ const selectDonations = db.prepare("SELECT donor_id, weight FROM donations ORDER BY id");
+ const selectDonors = db.prepare("SELECT id, name, city FROM donors");
+-const selectStock = db.prepare(
+-  "SELECT id, reference, name, received_on FROM items WHERE status = 'en_rayon' ORDER BY id",
+-);
+-const selectMoves = db.prepare("SELECT item_id, moved_on FROM movements");
+-const selectVolunteers = db.prepare("SELECT id, name, skill FROM volunteers ORDER BY id");
++// dernier mouvement de chaque objet en rayon (ou sa date d'arrivée s'il est plus récent)
++const selectDormant = db.prepare(`
++  SELECT id, reference, name, last FROM (
++    SELECT id, reference, name,
++           max(received_on, COALESCE((SELECT MAX(moved_on) FROM movements WHERE item_id = items.id), received_on)) AS last
++    FROM items WHERE status = 'en_rayon'
++  ) WHERE last < ? ORDER BY last, id`);
++const selectVolunteerBoard = db.prepare(`
++  SELECT volunteers.id, volunteers.name, volunteers.skill, COALESCE(SUM(shifts.hours), 0) AS hours
++  FROM volunteers LEFT JOIN shifts ON shifts.volunteer_id = volunteers.id
++  GROUP BY volunteers.id ORDER BY hours DESC, volunteers.id LIMIT 10`);
+ const selectMonths = db.prepare(`
+   SELECT substr(received_on, 1, 7) AS month, COUNT(*) AS donations, ROUND(SUM(weight), 1) AS weight
+   FROM donations WHERE received_on BETWEEN ? AND ? GROUP BY month ORDER BY month`);
+@@ -50,32 +55,20 @@ export const stats = new Hono()
+   })
+   .get("/donors", (c) => {
+     const rows = selectDonations.all() as unknown as { donor_id: number; weight: number }[];
+-    const totals = rows.reduce<Record<number, number>>(
+-      (acc, row) => ({ ...acc, [row.donor_id]: (acc[row.donor_id] ?? 0) + row.weight }),
+-      {},
+-    );
++    // même ordre d'addition qu'avant (par numéro de don), sans recopier l'accumulateur à chaque ligne
++    const totals = new Map<number, number>();
++    for (const row of rows) totals.set(row.donor_id, (totals.get(row.donor_id) ?? 0) + row.weight);
+     const donors = selectDonors.all() as unknown as { id: number; name: string; city: string }[];
+     const ranking = donors
+-      .map((donor) => ({ ...donor, weight: Math.round((totals[donor.id] ?? 0) * 10) / 10 }))
++      .map((donor) => ({ ...donor, weight: Math.round((totals.get(donor.id) ?? 0) * 10) / 10 }))
+       .sort((a, b) => b.weight - a.weight || a.id - b.id);
+     return c.json(ranking.slice(0, 10));
+   })
+   .get("/dormant", (c) => {
+     const before = c.req.query("before") ?? "2024-07-01";
+-    const stock = selectStock.all() as unknown as StockRow[];
+-    const moves = selectMoves.all() as unknown as { item_id: number; moved_on: string }[];
+-    const dormant = [];
+-    for (const item of stock) {
+-      const dates = moves.filter((move) => move.item_id === item.id).map((move) => move.moved_on);
+-      const last = dates.reduce((latest, date) => (date > latest ? date : latest), item.received_on);
+-      if (last < before) dormant.push({ id: item.id, reference: item.reference, name: item.name, last });
+-    }
+-    dormant.sort((a, b) => (a.last === b.last ? a.id - b.id : a.last < b.last ? -1 : 1));
++    const dormant = selectDormant.all(before) as unknown as DormantRow[];
+     return c.json({ total: dormant.length, items: dormant.slice(0, 20) });
+   })
+   .get("/volunteers", (c) => {
+-    const volunteers = selectVolunteers.all() as unknown as { id: number; name: string; skill: string }[];
+-    const board = volunteers.map((volunteer) => ({ ...volunteer, hours: hoursOf(volunteer.id) }));
+-    board.sort((a, b) => b.hours - a.hours || a.id - b.id);
+-    return c.json(board.slice(0, 10));
++    return c.json(selectVolunteerBoard.all());
+   });
+diff --git a/src/App.tsx b/src/App.tsx
+index f02bfbf..10c5909 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -15,15 +15,20 @@ type Tab = (typeof TABS)[number]["id"];
+ 
+ const clock = new Intl.DateTimeFormat("fr-FR", { timeStyle: "medium" });
+ 
++/** Isolée dans son composant : son rafraîchissement chaque seconde ne redessine pas la page ouverte. */
++function Clock() {
++  const now = useNow(1000);
++  return <time dateTime={now.toISOString()}>{clock.format(now)}</time>;
++}
++
+ export function App() {
+   const [tab, setTab] = useState<Tab>("items");
+-  const now = useNow(1000);
+ 
+   return (
+     <>
+       <header>
+         <h1>Recyclerie Seconde Vie</h1>
+-        <time dateTime={now.toISOString()}>{clock.format(now)}</time>
++        <Clock />
+         <nav aria-label="Rubriques">
+           {TABS.map(({ id, label }) => (
+             <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>
+diff --git a/src/EventsPage.tsx b/src/EventsPage.tsx
+index 2ff2494..383b5de 100644
+--- a/src/EventsPage.tsx
++++ b/src/EventsPage.tsx
+@@ -1,16 +1,9 @@
+-import { useEffect, useState } from "react";
+-import type { EventSummary, TeamMember } from "../server/model";
++import { useState } from "react";
++import type { EventSummary } from "../server/model";
+ import type { OpeningDay } from "../server/reference";
+-import { getJson } from "./api";
+ import { formatDate, mondayOf, plural } from "./format";
+ import { useApi, useNow } from "./hooks";
+ 
+-interface Team {
+-  event: number;
+-  capacity: number;
+-  team: TeamMember[];
+-}
+-
+ interface Week {
+   opening: OpeningDay[];
+   events: EventSummary[];
+@@ -67,18 +60,11 @@ function WeekGrid({ week }: { week: Week }) {
+ export function EventsPage() {
+   const [year, setYear] = useState("2026");
+   const [monday] = useState(() => mondayOf(new Date()));
+-  const [teams, setTeams] = useState<Record<number, Team>>({});
++  const period = `from=${year}-01-01&to=${year}-12-31`;
+   const week = useApi<Week>(`/events/week?monday=${monday}`);
+-  const { data: events, error } = useApi<EventSummary[]>(`/events?from=${year}-01-01&to=${year}-12-31`);
+-
+-  useEffect(() => {
+-    if (!events) return;
+-    const controller = new AbortController();
+-    Promise.all(events.map((event) => getJson<Team>(`/events/${event.id}/team`, controller.signal)))
+-      .then((loaded) => setTeams(Object.fromEntries(loaded.map((team) => [team.event, team]))))
+-      .catch(() => setTeams({}));
+-    return () => controller.abort();
+-  }, [events]);
++  const { data: events, error } = useApi<EventSummary[]>(`/events?${period}`);
++  // une seule requête pour les équipes de toute l'année (au lieu d'une par événement)
++  const teams = useApi<Record<number, number>>(`/events/team-sizes?${period}`).data ?? {};
+ 
+   return (
+     <section>
+@@ -101,7 +87,7 @@ export function EventsPage() {
+             <br />
+             {formatDate(event.date)}, {event.slot}
+             <br />
+-            {plural(teams[event.id]?.team.length ?? 0, "bénévole")} pour {event.capacity} places
++            {plural(teams[event.id] ?? 0, "bénévole")} pour {event.capacity} places
+           </li>
+         ))}
+       </ul>
+diff --git a/src/StatsPage.tsx b/src/StatsPage.tsx
+index b472703..2b498fb 100644
+--- a/src/StatsPage.tsx
++++ b/src/StatsPage.tsx
+@@ -58,8 +58,18 @@ export function StatsPage() {
+         .catch((reason: Error) => setError(reason.message));
+     };
+     refresh();
+-    const timer = setInterval(refresh, 3000);
+-    return () => clearInterval(timer);
++    const timer = setInterval(() => {
++      if (!document.hidden) refresh();
++    }, 3000);
++    // au retour sur l'onglet, mise à jour immédiate plutôt qu'au prochain tour
++    const onVisible = () => {
++      if (!document.hidden) refresh();
++    };
++    document.addEventListener("visibilitychange", onVisible);
++    return () => {
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", onVisible);
++    };
+   }, []);
+ 
+   if (!board) return <p>{error || "Chargement du bilan…"}</p>;
+diff --git a/src/format.ts b/src/format.ts
+index 134b7a2..df9c57b 100644
+--- a/src/format.ts
++++ b/src/format.ts
+@@ -5,16 +5,17 @@ export const formatPrice = (price: number) => euros.format(price);
+ 
+ export const formatWeight = (weight: number) => `${kilos.format(weight)} kg`;
+ 
++const days = new Intl.DateTimeFormat("fr-FR", {
++  weekday: "short",
++  day: "numeric",
++  month: "short",
++  year: "numeric",
++  timeZone: "UTC",
++});
++
+ /** "2026-12-03" devient "jeu. 3 déc. 2026" */
+ export function formatDate(date: string): string {
+-  const formatter = new Intl.DateTimeFormat("fr-FR", {
+-    weekday: "short",
+-    day: "numeric",
+-    month: "short",
+-    year: "numeric",
+-    timeZone: "UTC",
+-  });
+-  return formatter.format(new Date(date));
++  return days.format(new Date(date));
+ }
+ 
+ export function plural(count: number, word: string): string {
+diff --git a/src/hooks.ts b/src/hooks.ts
+index 5ad86d9..4b2dbaa 100644
+--- a/src/hooks.ts
++++ b/src/hooks.ts
+@@ -1,4 +1,4 @@
+-import { useEffect, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { getJson } from "./api";
+ 
+ interface Loaded<T> {
+@@ -46,11 +46,15 @@ export function useSettled<T>(value: T, delayMs: number): T {
+ 
+ /** Raccourci clavier global, ignoré pendant la saisie dans un champ. */
+ export function useShortcut(key: string, action: () => void) {
++  const latest = useRef(action);
++  latest.current = action;
+   useEffect(() => {
+-    document.addEventListener("keydown", (event) => {
++    const listener = (event: KeyboardEvent) => {
+       if (event.key !== key || event.target instanceof HTMLInputElement) return;
+       event.preventDefault();
+-      action();
+-    });
+-  }, [key, action]);
++      latest.current();
++    };
++    document.addEventListener("keydown", listener);
++    return () => document.removeEventListener("keydown", listener);
++  }, [key]);
+ }
+diff --git a/tests/api.test.ts b/tests/api.test.ts
+index df27387..82a485a 100644
+--- a/tests/api.test.ts
++++ b/tests/api.test.ts
+@@ -126,6 +126,15 @@ describe("événements", () => {
+     expect((await get("/events/9999/team")).status).toBe(404);
+   });
+ 
++  it("compte les bénévoles de chaque événement de la période", async () => {
++    const { body } = await get("/events/team-sizes?from=2026-01-01&to=2026-12-31");
++    const events = (await get("/events?from=2026-01-01&to=2026-12-31")).body as { id: number }[];
++    expect(Object.keys(body).map(Number)).toEqual(events.map((event) => event.id));
++    for (const event of events) {
++      expect(body[event.id]).toBe((await get(`/events/${event.id}/team`)).body.team.length);
++    }
++  });
++
+   it("tient compte des fermetures exceptionnelles, sans toucher aux autres semaines", async () => {
+     const holiday = (await get("/events/week?monday=2026-11-09")).body.opening[2];
+     expect(holiday).toEqual({ day: "mercredi", slots: [], note: "Armistice" });

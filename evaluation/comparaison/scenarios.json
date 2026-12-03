@@ -1,0 +1,67 @@
+{
+  "build": "pnpm build",
+  "start": "node dist/server/index.js",
+  "ready": "/api/health",
+  "requests": [
+    {
+      "name": "Objets dormants",
+      "path": "/api/stats/dormant?before=2024-07-01"
+    },
+    {
+      "name": "Liste des objets filtrée",
+      "path": "/api/items?category=velo&status=en_rayon&page=2"
+    },
+    {
+      "name": "Export de l'inventaire",
+      "path": "/api/exports/inventory.csv"
+    },
+    {
+      "name": "Agenda des événements",
+      "path": "/api/events/calendar.ics"
+    },
+    {
+      "name": "Dons du mois",
+      "path": "/api/donations?month=2026-10"
+    },
+    {
+      "name": "Attestations de l'année",
+      "path": "/api/donations/receipts?year=2025"
+    },
+    {
+      "name": "Plus gros donateurs",
+      "path": "/api/stats/donors"
+    },
+    {
+      "name": "Classement des bénévoles",
+      "path": "/api/stats/volunteers"
+    },
+    {
+      "name": "Fiche d'un objet",
+      "path": "/api/items/3000"
+    },
+    {
+      "name": "Import de 300 lignes",
+      "method": "POST",
+      "path": "/api/exports/inventory.csv",
+      "body": "B{{n}}-0;Objet 0;meuble;2;5\nB{{n}}-1;Objet 1;meuble;2;5\nB{{n}}-2;Objet 2;meuble;2;5\nB{{n}}-3;Objet 3;meuble;2;5\nB{{n}}-4;Objet 4;meuble;2;5\nB{{n}}-5;Objet 5;meuble;2;5\nB{{n}}-6;Objet 6;meuble;2;5\nB{{n}}-7;Objet 7;meuble;2;5\nB{{n}}-8;Objet 8;meuble;2;5\nB{{n}}-9;Objet 9;meuble;2;5\nB{{n}}-10;Objet 10;meuble;2;5\nB{{n}}-11;Objet 11;meuble;2;5\nB{{n}}-12;Objet 12;meuble;2;5\nB{{n}}-13;Objet 13;meuble;2;5\nB{{n}}-14;Objet 14;meuble;2;5\nB{{n}}-15;Objet 15;meuble;2;5\nB{{n}}-16;Objet 16;meuble;2;5\nB{{n}}-17;Objet 17;meuble;2;5\nB{{n}}-18;Objet 18;meuble;2;5\nB{{n}}-19;Objet 19;meuble;2;5\nB{{n}}-20;Objet 20;meuble;2;5\nB{{n}}-21;Objet 21;meuble;2;5\nB{{n}}-22;Objet 22;meuble;2;5\nB{{n}}-23;Objet 23;meuble;2;5\nB{{n}}-24;Objet 24;meuble;2;5\nB{{n}}-25;Objet 25;meuble;2;5\nB{{n}}-26;Objet 26;meuble;2;5\nB{{n}}-27;Objet 27;meuble;2;5\nB{{n}}-28;Objet 28;meuble;2;5\nB{{n}}-29;Objet 29;meuble;2;5\nB{{n}}-30;Objet 30;meuble;2;5\nB{{n}}-31;Objet 31;meuble;2;5\nB{{n}}-32;Objet 32;meuble;2;5\nB{{n}}-33;Objet 33;meuble;2;5\nB{{n}}-34;Objet 34;meuble;2;5\nB{{n}}-35;Objet 35;meuble;2;5\nB{{n}}-36;Objet 36;meuble;2;5\nB{{n}}-37;Objet 37;meuble;2;5\nB{{n}}-38;Objet 38;meuble;2;5\nB{{n}}-39;Objet 39;meuble;2;5\nB{{n}}-40;Objet 40;meuble;2;5\nB{{n}}-41;Objet 41;meuble;2;5\nB{{n}}-42;Objet 42;meuble;2;5\nB{{n}}-43;Objet 43;meuble;2;5\nB{{n}}-44;Objet 44;meuble;2;5\nB{{n}}-45;Objet 45;meuble;2;5\nB{{n}}-46;Objet 46;meuble;2;5\nB{{n}}-47;Objet 47;meuble;2;5\nB{{n}}-48;Objet 48;meuble;2;5\nB{{n}}-49;Objet 49;meuble;2;5\nB{{n}}-50;Objet 50;meuble;2;5\nB{{n}}-51;Objet 51;meuble;2;5\nB{{n}}-52;Objet 52;meuble;2;5\nB{{n}}-53;Objet 53;meuble;2;5\nB{{n}}-54;Objet 54;meuble;2;5\nB{{n}}-55;Objet 55;meuble;2;5\nB{{n}}-56;Objet 56;meuble;2;5\nB{{n}}-57;Objet 57;meuble;2;5\nB{{n}}-58;Objet 58;meuble;2;5\nB{{n}}-59;Objet 59;meuble;2;5\nB{{n}}-60;Objet 60;meuble;2;5\nB{{n}}-61;Objet 61;meuble;2;5\nB{{n}}-62;Objet 62;meuble;2;5\nB{{n}}-63;Objet 63;meuble;2;5\nB{{n}}-64;Objet 64;meuble;2;5\nB{{n}}-65;Objet 65;meuble;2;5\nB{{n}}-66;Objet 66;meuble;2;5\nB{{n}}-67;Objet 67;meuble;2;5\nB{{n}}-68;Objet 68;meuble;2;5\nB{{n}}-69;Objet 69;meuble;2;5\nB{{n}}-70;Objet 70;meuble;2;5\nB{{n}}-71;Objet 71;meuble;2;5\nB{{n}}-72;Objet 72;meuble;2;5\nB{{n}}-73;Objet 73;meuble;2;5\nB{{n}}-74;Objet 74;meuble;2;5\nB{{n}}-75;Objet 75;meuble;2;5\nB{{n}}-76;Objet 76;meuble;2;5\nB{{n}}-77;Objet 77;meuble;2;5\nB{{n}}-78;Objet 78;meuble;2;5\nB{{n}}-79;Objet 79;meuble;2;5\nB{{n}}-80;Objet 80;meuble;2;5\nB{{n}}-81;Objet 81;meuble;2;5\nB{{n}}-82;Objet 82;meuble;2;5\nB{{n}}-83;Objet 83;meuble;2;5\nB{{n}}-84;Objet 84;meuble;2;5\nB{{n}}-85;Objet 85;meuble;2;5\nB{{n}}-86;Objet 86;meuble;2;5\nB{{n}}-87;Objet 87;meuble;2;5\nB{{n}}-88;Objet 88;meuble;2;5\nB{{n}}-89;Objet 89;meuble;2;5\nB{{n}}-90;Objet 90;meuble;2;5\nB{{n}}-91;Objet 91;meuble;2;5\nB{{n}}-92;Objet 92;meuble;2;5\nB{{n}}-93;Objet 93;meuble;2;5\nB{{n}}-94;Objet 94;meuble;2;5\nB{{n}}-95;Objet 95;meuble;2;5\nB{{n}}-96;Objet 96;meuble;2;5\nB{{n}}-97;Objet 97;meuble;2;5\nB{{n}}-98;Objet 98;meuble;2;5\nB{{n}}-99;Objet 99;meuble;2;5\nB{{n}}-100;Objet 100;meuble;2;5\nB{{n}}-101;Objet 101;meuble;2;5\nB{{n}}-102;Objet 102;meuble;2;5\nB{{n}}-103;Objet 103;meuble;2;5\nB{{n}}-104;Objet 104;meuble;2;5\nB{{n}}-105;Objet 105;meuble;2;5\nB{{n}}-106;Objet 106;meuble;2;5\nB{{n}}-107;Objet 107;meuble;2;5\nB{{n}}-108;Objet 108;meuble;2;5\nB{{n}}-109;Objet 109;meuble;2;5\nB{{n}}-110;Objet 110;meuble;2;5\nB{{n}}-111;Objet 111;meuble;2;5\nB{{n}}-112;Objet 112;meuble;2;5\nB{{n}}-113;Objet 113;meuble;2;5\nB{{n}}-114;Objet 114;meuble;2;5\nB{{n}}-115;Objet 115;meuble;2;5\nB{{n}}-116;Objet 116;meuble;2;5\nB{{n}}-117;Objet 117;meuble;2;5\nB{{n}}-118;Objet 118;meuble;2;5\nB{{n}}-119;Objet 119;meuble;2;5\nB{{n}}-120;Objet 120;meuble;2;5\nB{{n}}-121;Objet 121;meuble;2;5\nB{{n}}-122;Objet 122;meuble;2;5\nB{{n}}-123;Objet 123;meuble;2;5\nB{{n}}-124;Objet 124;meuble;2;5\nB{{n}}-125;Objet 125;meuble;2;5\nB{{n}}-126;Objet 126;meuble;2;5\nB{{n}}-127;Objet 127;meuble;2;5\nB{{n}}-128;Objet 128;meuble;2;5\nB{{n}}-129;Objet 129;meuble;2;5\nB{{n}}-130;Objet 130;meuble;2;5\nB{{n}}-131;Objet 131;meuble;2;5\nB{{n}}-132;Objet 132;meuble;2;5\nB{{n}}-133;Objet 133;meuble;2;5\nB{{n}}-134;Objet 134;meuble;2;5\nB{{n}}-135;Objet 135;meuble;2;5\nB{{n}}-136;Objet 136;meuble;2;5\nB{{n}}-137;Objet 137;meuble;2;5\nB{{n}}-138;Objet 138;meuble;2;5\nB{{n}}-139;Objet 139;meuble;2;5\nB{{n}}-140;Objet 140;meuble;2;5\nB{{n}}-141;Objet 141;meuble;2;5\nB{{n}}-142;Objet 142;meuble;2;5\nB{{n}}-143;Objet 143;meuble;2;5\nB{{n}}-144;Objet 144;meuble;2;5\nB{{n}}-145;Objet 145;meuble;2;5\nB{{n}}-146;Objet 146;meuble;2;5\nB{{n}}-147;Objet 147;meuble;2;5\nB{{n}}-148;Objet 148;meuble;2;5\nB{{n}}-149;Objet 149;meuble;2;5\nB{{n}}-150;Objet 150;meuble;2;5\nB{{n}}-151;Objet 151;meuble;2;5\nB{{n}}-152;Objet 152;meuble;2;5\nB{{n}}-153;Objet 153;meuble;2;5\nB{{n}}-154;Objet 154;meuble;2;5\nB{{n}}-155;Objet 155;meuble;2;5\nB{{n}}-156;Objet 156;meuble;2;5\nB{{n}}-157;Objet 157;meuble;2;5\nB{{n}}-158;Objet 158;meuble;2;5\nB{{n}}-159;Objet 159;meuble;2;5\nB{{n}}-160;Objet 160;meuble;2;5\nB{{n}}-161;Objet 161;meuble;2;5\nB{{n}}-162;Objet 162;meuble;2;5\nB{{n}}-163;Objet 163;meuble;2;5\nB{{n}}-164;Objet 164;meuble;2;5\nB{{n}}-165;Objet 165;meuble;2;5\nB{{n}}-166;Objet 166;meuble;2;5\nB{{n}}-167;Objet 167;meuble;2;5\nB{{n}}-168;Objet 168;meuble;2;5\nB{{n}}-169;Objet 169;meuble;2;5\nB{{n}}-170;Objet 170;meuble;2;5\nB{{n}}-171;Objet 171;meuble;2;5\nB{{n}}-172;Objet 172;meuble;2;5\nB{{n}}-173;Objet 173;meuble;2;5\nB{{n}}-174;Objet 174;meuble;2;5\nB{{n}}-175;Objet 175;meuble;2;5\nB{{n}}-176;Objet 176;meuble;2;5\nB{{n}}-177;Objet 177;meuble;2;5\nB{{n}}-178;Objet 178;meuble;2;5\nB{{n}}-179;Objet 179;meuble;2;5\nB{{n}}-180;Objet 180;meuble;2;5\nB{{n}}-181;Objet 181;meuble;2;5\nB{{n}}-182;Objet 182;meuble;2;5\nB{{n}}-183;Objet 183;meuble;2;5\nB{{n}}-184;Objet 184;meuble;2;5\nB{{n}}-185;Objet 185;meuble;2;5\nB{{n}}-186;Objet 186;meuble;2;5\nB{{n}}-187;Objet 187;meuble;2;5\nB{{n}}-188;Objet 188;meuble;2;5\nB{{n}}-189;Objet 189;meuble;2;5\nB{{n}}-190;Objet 190;meuble;2;5\nB{{n}}-191;Objet 191;meuble;2;5\nB{{n}}-192;Objet 192;meuble;2;5\nB{{n}}-193;Objet 193;meuble;2;5\nB{{n}}-194;Objet 194;meuble;2;5\nB{{n}}-195;Objet 195;meuble;2;5\nB{{n}}-196;Objet 196;meuble;2;5\nB{{n}}-197;Objet 197;meuble;2;5\nB{{n}}-198;Objet 198;meuble;2;5\nB{{n}}-199;Objet 199;meuble;2;5\nB{{n}}-200;Objet 200;meuble;2;5\nB{{n}}-201;Objet 201;meuble;2;5\nB{{n}}-202;Objet 202;meuble;2;5\nB{{n}}-203;Objet 203;meuble;2;5\nB{{n}}-204;Objet 204;meuble;2;5\nB{{n}}-205;Objet 205;meuble;2;5\nB{{n}}-206;Objet 206;meuble;2;5\nB{{n}}-207;Objet 207;meuble;2;5\nB{{n}}-208;Objet 208;meuble;2;5\nB{{n}}-209;Objet 209;meuble;2;5\nB{{n}}-210;Objet 210;meuble;2;5\nB{{n}}-211;Objet 211;meuble;2;5\nB{{n}}-212;Objet 212;meuble;2;5\nB{{n}}-213;Objet 213;meuble;2;5\nB{{n}}-214;Objet 214;meuble;2;5\nB{{n}}-215;Objet 215;meuble;2;5\nB{{n}}-216;Objet 216;meuble;2;5\nB{{n}}-217;Objet 217;meuble;2;5\nB{{n}}-218;Objet 218;meuble;2;5\nB{{n}}-219;Objet 219;meuble;2;5\nB{{n}}-220;Objet 220;meuble;2;5\nB{{n}}-221;Objet 221;meuble;2;5\nB{{n}}-222;Objet 222;meuble;2;5\nB{{n}}-223;Objet 223;meuble;2;5\nB{{n}}-224;Objet 224;meuble;2;5\nB{{n}}-225;Objet 225;meuble;2;5\nB{{n}}-226;Objet 226;meuble;2;5\nB{{n}}-227;Objet 227;meuble;2;5\nB{{n}}-228;Objet 228;meuble;2;5\nB{{n}}-229;Objet 229;meuble;2;5\nB{{n}}-230;Objet 230;meuble;2;5\nB{{n}}-231;Objet 231;meuble;2;5\nB{{n}}-232;Objet 232;meuble;2;5\nB{{n}}-233;Objet 233;meuble;2;5\nB{{n}}-234;Objet 234;meuble;2;5\nB{{n}}-235;Objet 235;meuble;2;5\nB{{n}}-236;Objet 236;meuble;2;5\nB{{n}}-237;Objet 237;meuble;2;5\nB{{n}}-238;Objet 238;meuble;2;5\nB{{n}}-239;Objet 239;meuble;2;5\nB{{n}}-240;Objet 240;meuble;2;5\nB{{n}}-241;Objet 241;meuble;2;5\nB{{n}}-242;Objet 242;meuble;2;5\nB{{n}}-243;Objet 243;meuble;2;5\nB{{n}}-244;Objet 244;meuble;2;5\nB{{n}}-245;Objet 245;meuble;2;5\nB{{n}}-246;Objet 246;meuble;2;5\nB{{n}}-247;Objet 247;meuble;2;5\nB{{n}}-248;Objet 248;meuble;2;5\nB{{n}}-249;Objet 249;meuble;2;5\nB{{n}}-250;Objet 250;meuble;2;5\nB{{n}}-251;Objet 251;meuble;2;5\nB{{n}}-252;Objet 252;meuble;2;5\nB{{n}}-253;Objet 253;meuble;2;5\nB{{n}}-254;Objet 254;meuble;2;5\nB{{n}}-255;Objet 255;meuble;2;5\nB{{n}}-256;Objet 256;meuble;2;5\nB{{n}}-257;Objet 257;meuble;2;5\nB{{n}}-258;Objet 258;meuble;2;5\nB{{n}}-259;Objet 259;meuble;2;5\nB{{n}}-260;Objet 260;meuble;2;5\nB{{n}}-261;Objet 261;meuble;2;5\nB{{n}}-262;Objet 262;meuble;2;5\nB{{n}}-263;Objet 263;meuble;2;5\nB{{n}}-264;Objet 264;meuble;2;5\nB{{n}}-265;Objet 265;meuble;2;5\nB{{n}}-266;Objet 266;meuble;2;5\nB{{n}}-267;Objet 267;meuble;2;5\nB{{n}}-268;Objet 268;meuble;2;5\nB{{n}}-269;Objet 269;meuble;2;5\nB{{n}}-270;Objet 270;meuble;2;5\nB{{n}}-271;Objet 271;meuble;2;5\nB{{n}}-272;Objet 272;meuble;2;5\nB{{n}}-273;Objet 273;meuble;2;5\nB{{n}}-274;Objet 274;meuble;2;5\nB{{n}}-275;Objet 275;meuble;2;5\nB{{n}}-276;Objet 276;meuble;2;5\nB{{n}}-277;Objet 277;meuble;2;5\nB{{n}}-278;Objet 278;meuble;2;5\nB{{n}}-279;Objet 279;meuble;2;5\nB{{n}}-280;Objet 280;meuble;2;5\nB{{n}}-281;Objet 281;meuble;2;5\nB{{n}}-282;Objet 282;meuble;2;5\nB{{n}}-283;Objet 283;meuble;2;5\nB{{n}}-284;Objet 284;meuble;2;5\nB{{n}}-285;Objet 285;meuble;2;5\nB{{n}}-286;Objet 286;meuble;2;5\nB{{n}}-287;Objet 287;meuble;2;5\nB{{n}}-288;Objet 288;meuble;2;5\nB{{n}}-289;Objet 289;meuble;2;5\nB{{n}}-290;Objet 290;meuble;2;5\nB{{n}}-291;Objet 291;meuble;2;5\nB{{n}}-292;Objet 292;meuble;2;5\nB{{n}}-293;Objet 293;meuble;2;5\nB{{n}}-294;Objet 294;meuble;2;5\nB{{n}}-295;Objet 295;meuble;2;5\nB{{n}}-296;Objet 296;meuble;2;5\nB{{n}}-297;Objet 297;meuble;2;5\nB{{n}}-298;Objet 298;meuble;2;5\nB{{n}}-299;Objet 299;meuble;2;5",
+      "count": 5
+    },
+    {
+      "name": "Témoin : bilan d'une année",
+      "path": "/api/stats/years/2025"
+    }
+  ],
+  "pages": [
+    {
+      "name": "Page Événements",
+      "path": "/",
+      "click": ["Événements"],
+      "seconds": 4
+    },
+    {
+      "name": "Page Objets",
+      "path": "/",
+      "seconds": 6
+    }
+  ]
+}

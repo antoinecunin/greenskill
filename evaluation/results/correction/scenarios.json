@@ -1,0 +1,17 @@
+{
+  "build": "pnpm build",
+  "start": "node dist/server/index.js",
+  "ready": "/api/health",
+  "requests": [
+    { "name": "Liste des objets filtrée", "path": "/api/items?category=velo&status=en_rayon&page=2" },
+    { "name": "Dons du mois", "path": "/api/donations?month=2026-10" },
+    { "name": "Agenda iCalendar", "path": "/api/events/calendar.ics" },
+    { "name": "Objets dormants", "path": "/api/stats/dormant?before=2024-07-01" },
+    { "name": "Classement bénévoles", "path": "/api/stats/volunteers" },
+    { "name": "Export inventaire CSV", "path": "/api/exports/inventory.csv" }
+  ],
+  "pages": [
+    { "name": "Bilan", "path": "/", "click": ["Bilan"], "seconds": 8 },
+    { "name": "Événements", "path": "/", "click": ["Événements"], "seconds": 5 }
+  ]
+}

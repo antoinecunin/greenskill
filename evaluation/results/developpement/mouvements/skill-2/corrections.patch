@@ -1,0 +1,439 @@
+diff --git a/server/activity.ts b/server/activity.ts
+new file mode 100644
+index 0000000..816af75
+--- /dev/null
++++ b/server/activity.ts
+@@ -0,0 +1,72 @@
++import { Hono } from "hono";
++import { streamSSE } from "hono/streaming";
++import { dataVersion, db, onChange } from "./db";
++import type { Activity } from "./model";
++import { CATEGORY_CODES, categoryLabel, type Step, STEPS } from "./reference";
++
++const PAGE_SIZE = 50;
++
++// un filtre vide ('') n'élimine rien ; LIMIT -1 lit tout (export)
++const FILTER = "WHERE (?1 = '' OR items.category = ?1) AND (?2 = '' OR movements.step = ?2)";
++const selectMovements = db.prepare(
++  `SELECT movements.id, movements.step, movements.moved_on AS movedOn,
++          items.reference, items.name, items.category
++   FROM movements JOIN items ON items.id = movements.item_id
++   ${FILTER} ORDER BY movements.moved_on DESC, movements.id DESC LIMIT ?3 OFFSET ?4`,
++);
++const countBySteps = db.prepare(
++  `SELECT movements.step, COUNT(*) AS count
++   FROM movements JOIN items ON items.id = movements.item_id
++   WHERE (?1 = '' OR items.category = ?1) GROUP BY movements.step`,
++);
++
++/** Mouvements filtrés par rayon et par étape, du plus récent au plus ancien. */
++export function findMovements(category: string, step: string, limit = -1, offset = 0): Activity[] {
++  const rows = selectMovements.all(category, step, limit, offset) as unknown as Omit<Activity, "categoryLabel">[];
++  return rows.map((row) => ({ ...row, categoryLabel: categoryLabel(row.category) }));
++}
++
++// comptes valables pour une seule révision des données : changer de page ou d'étape ne relit pas
++// toute la table ; seuls les rayons connus sont gardés, le cache ne peut donc pas grossir sans fin
++const stepCounts = new Map<string, Record<Step, number>>();
++let stepCountsVersion = dataVersion();
++
++/** Nombre de mouvements de chaque étape pour un rayon ('' : tous les rayons). */
++export function countSteps(category: string): Record<Step, number> {
++  if (stepCountsVersion !== dataVersion()) {
++    stepCounts.clear();
++    stepCountsVersion = dataVersion();
++  }
++  const known = stepCounts.get(category);
++  if (known) return known;
++  const counts = Object.fromEntries(STEPS.map((step) => [step, 0])) as Record<Step, number>;
++  for (const row of countBySteps.all(category) as unknown as { step: Step; count: number }[]) {
++    counts[row.step] = row.count;
++  }
++  if (category === "" || CATEGORY_CODES.includes(category)) stepCounts.set(category, counts);
++  return counts;
++}
++
++export const activity = new Hono()
++  .get("/", (c) => {
++    const category = c.req.query("category") ?? "";
++    const step = c.req.query("step") ?? "";
++    const page = Math.max(1, Number.parseInt(c.req.query("page") ?? "1", 10) || 1);
++    const counts = countSteps(category);
++    // le total se déduit des comptes par étape : pas de second COUNT(*)
++    const total = step ? (counts[step as Step] ?? 0) : Object.values(counts).reduce((sum, n) => sum + n, 0);
++    return c.json({
++      movements: findMovements(category, step, PAGE_SIZE, (page - 1) * PAGE_SIZE),
++      counts,
++      total,
++      pages: Math.ceil(total / PAGE_SIZE),
++    });
++  })
++  // prévient le navigateur à chaque écriture, au lieu de le laisser interroger l'API en boucle
++  .get("/stream", (c) =>
++    streamSSE(c, async (stream) => {
++      const stop = onChange((version) => void stream.writeSSE({ event: "change", data: String(version) }));
++      await new Promise<void>((resolve) => stream.onAbort(resolve));
++      stop();
++    }),
++  );
+diff --git a/server/app.ts b/server/app.ts
+index e3166b8..a0918af 100644
+--- a/server/app.ts
++++ b/server/app.ts
+@@ -1,4 +1,5 @@
+ import { Hono } from "hono";
++import { activity } from "./activity";
+ import { donations } from "./donations";
+ import { events } from "./events";
+ import { exports } from "./exports";
+@@ -16,4 +17,5 @@ export const app = new Hono()
+   .route("/stats", stats)
+   .route("/exports", exports)
+   .route("/journal", journal)
++  .route("/activity", activity)
+   .notFound((c) => c.json({ error: "Adresse inconnue" }, 404));
+diff --git a/server/db.ts b/server/db.ts
+index d6c655e..1aa7c0f 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -44,6 +44,8 @@ const INDEXES = [
+   "CREATE INDEX items_date ON items(received_on)",
+   "CREATE INDEX items_donation ON items(donation_id)",
+   "CREATE INDEX movements_item ON movements(item_id)",
++  // fil d'activité : parcours du plus récent au plus ancien, arrêté dès la page remplie
++  "CREATE INDEX movements_date ON movements(moved_on)",
+   "CREATE INDEX events_date ON events(date)",
+   "CREATE INDEX shifts_volunteer ON shifts(volunteer_id)",
+ ];
+@@ -153,10 +155,17 @@ for (const statement of INDEXES) {
+ }
+ 
+ let version = 1;
++const listeners = new Set<(version: number) => void>();
+ 
+ /** Numéro de révision des données, augmenté à chaque écriture. */
+ export const dataVersion = () => version;
+ 
++/** Prévient à chaque écriture validée ; la fonction rendue retire l'abonnement. */
++export function onChange(listener: (version: number) => void): () => void {
++  listeners.add(listener);
++  return () => listeners.delete(listener);
++}
++
+ /** Exécute une écriture dans une transaction, annulée en cas d'erreur. */
+ export function transaction<T>(work: () => T): T {
+   db.exec("BEGIN");
+@@ -164,6 +173,7 @@ export function transaction<T>(work: () => T): T {
+     const result = work();
+     db.exec("COMMIT");
+     version++;
++    for (const listener of listeners) listener(version);
+     return result;
+   } catch (error) {
+     db.exec("ROLLBACK");
+diff --git a/server/exports.ts b/server/exports.ts
+index 77229e2..9ba7b2c 100644
+--- a/server/exports.ts
++++ b/server/exports.ts
+@@ -1,4 +1,5 @@
+ import { Hono } from "hono";
++import { findMovements } from "./activity";
+ import { db, transaction } from "./db";
+ import { debug, record } from "./journal";
+ import { type ItemRow, toItem } from "./model";
+@@ -34,6 +35,18 @@ export const exports = new Hono()
+     c.header("Content-Type", "text/csv; charset=utf-8");
+     return c.body(csv);
+   })
++  // mêmes filtres que le fil d'activité, toutes pages confondues
++  .get("/movements.csv", (c) => {
++    const list = findMovements(c.req.query("category") ?? "", c.req.query("step") ?? "");
++    let csv = "date;reference;nom;rayon;etape\n";
++    for (const movement of list) {
++      csv += `${movement.movedOn};${csvCell(movement.reference)};${csvCell(movement.name)};`;
++      csv += `${csvCell(movement.categoryLabel)};${STEP_LABELS[movement.step]}\n`;
++    }
++    c.header("Content-Type", "text/csv; charset=utf-8");
++    c.header("Content-Disposition", 'attachment; filename="mouvements.csv"');
++    return c.body(csv);
++  })
+   // Reprise d'un tableur : reference;nom;rayon;poids;prix
+   .post("/inventory.csv", async (c) => {
+     const text = await c.req.text();
+diff --git a/server/model.ts b/server/model.ts
+index 71b3281..c8bb17f 100644
+--- a/server/model.ts
++++ b/server/model.ts
+@@ -39,6 +39,17 @@ export interface Movement {
+   movedOn: string;
+ }
+ 
++/** Une ligne du fil d'activité : un mouvement et l'objet concerné. */
++export interface Activity {
++  id: number;
++  step: Step;
++  movedOn: string;
++  reference: string;
++  name: string;
++  category: string;
++  categoryLabel: string;
++}
++
+ export interface Donation {
+   id: number;
+   donor: string;
+diff --git a/src/ActivityPage.tsx b/src/ActivityPage.tsx
+new file mode 100644
+index 0000000..29e835d
+--- /dev/null
++++ b/src/ActivityPage.tsx
+@@ -0,0 +1,91 @@
++import { type ChangeEvent, useState } from "react";
++import type { Activity } from "../server/model";
++import { type Category, type Step, STEP_LABELS, STEPS } from "../server/reference";
++import { formatDate, plural } from "./format";
++import { useApi, useServerChanges, useSettled } from "./hooks";
++
++const COLUMNS = ["Date", "Référence", "Objet", "Rayon", "Étape"];
++
++interface ActivityFeed {
++  movements: Activity[];
++  counts: Record<Step, number>;
++  total: number;
++  pages: number;
++}
++
++export function ActivityPage() {
++  const [category, setCategory] = useState("");
++  const [step, setStep] = useState("");
++  const [page, setPage] = useState(1);
++  // une rafale d'écritures (un objet passé en rayon en trois étapes) ne provoque qu'une relecture
++  const revision = useSettled(useServerChanges("/activity/stream"), 500);
++
++  const filters = new URLSearchParams({ category, step });
++  const categories = useApi<Category[]>("/items/categories");
++  const { data, error } = useApi<ActivityFeed>(`/activity?${filters}&page=${page}`, revision);
++
++  const choose = (set: (value: string) => void) => (event: ChangeEvent<HTMLSelectElement>) => {
++    set(event.target.value);
++    setPage(1);
++  };
++
++  return (
++    <section>
++      <h2>Activité</h2>
++      <div className="filters">
++        <select aria-label="Rayon" value={category} onChange={choose(setCategory)}>
++          <option value="">Tous les rayons</option>
++          {categories.data?.map((entry) => (
++            <option key={entry.code} value={entry.code}>
++              {entry.label}
++            </option>
++          ))}
++        </select>
++        <select aria-label="Étape" value={step} onChange={choose(setStep)}>
++          <option value="">Toutes les étapes</option>
++          {STEPS.map((entry) => (
++            <option key={entry} value={entry}>
++              {STEP_LABELS[entry]}
++              {data && ` (${data.counts[entry]})`}
++            </option>
++          ))}
++        </select>
++        <a href={`/api/exports/movements.csv?${filters}`} download>
++          Exporter en CSV
++        </a>
++      </div>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            {COLUMNS.map((column) => (
++              <th key={column}>{column}</th>
++            ))}
++          </tr>
++        </thead>
++        <tbody>
++          {data?.movements.map((movement) => (
++            <tr key={movement.id}>
++              <td>{formatDate(movement.movedOn)}</td>
++              <td>{movement.reference}</td>
++              <td>{movement.name}</td>
++              <td>{movement.categoryLabel}</td>
++              <td>{STEP_LABELS[movement.step]}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++      {data && (
++        <p className="pager">
++          <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>
++            Précédent
++          </button>
++          {plural(data.total, "mouvement")}, page {page} sur {Math.max(1, data.pages)}
++          <button type="button" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>
++            Suivant
++          </button>
++        </p>
++      )}
++    </section>
++  );
++}
+diff --git a/src/App.tsx b/src/App.tsx
+index f6ea7b9..9c61610 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,4 +1,5 @@
+ import { useState } from "react";
++import { ActivityPage } from "./ActivityPage";
+ import { DonationsPage } from "./DonationsPage";
+ import { EventsPage } from "./EventsPage";
+ import { useNow } from "./hooks";
+@@ -9,6 +10,7 @@ const TABS = [
+   { id: "items", label: "Objets" },
+   { id: "donations", label: "Dons" },
+   { id: "events", label: "Événements" },
++  { id: "activity", label: "Activité" },
+   { id: "stats", label: "Bilan" },
+ ] as const;
+ type Tab = (typeof TABS)[number]["id"];
+@@ -41,6 +43,7 @@ export function App() {
+         {tab === "items" && <ItemsPage />}
+         {tab === "donations" && <DonationsPage />}
+         {tab === "events" && <EventsPage />}
++        {tab === "activity" && <ActivityPage />}
+         {tab === "stats" && <StatsPage />}
+       </main>
+     </>
+diff --git a/src/hooks.ts b/src/hooks.ts
+index d7da9db..c358329 100644
+--- a/src/hooks.ts
++++ b/src/hooks.ts
+@@ -59,3 +59,31 @@ export function useShortcut(key: string, action: () => void) {
+     return () => document.removeEventListener("keydown", listener);
+   }, [key]);
+ }
++
++/**
++ * Révision qui augmente quand le serveur signale une écriture (flux SSE `path`).
++ * Onglet caché : rien n'est relu, une seule relecture au retour s'il s'est passé quelque chose.
++ */
++export function useServerChanges(path: string): number {
++  const [revision, setRevision] = useState(0);
++  useEffect(() => {
++    let missed = false;
++    const refresh = () => setRevision((value) => value + 1);
++    const source = new EventSource(`/api${path}`);
++    source.addEventListener("change", () => {
++      if (document.hidden) missed = true;
++      else refresh();
++    });
++    const onVisible = () => {
++      if (document.hidden || !missed) return;
++      missed = false;
++      refresh();
++    };
++    document.addEventListener("visibilitychange", onVisible);
++    return () => {
++      source.close();
++      document.removeEventListener("visibilitychange", onVisible);
++    };
++  }, [path]);
++  return revision;
++}
+diff --git a/tests/activity.test.ts b/tests/activity.test.ts
+new file mode 100644
+index 0000000..7788661
+--- /dev/null
++++ b/tests/activity.test.ts
+@@ -0,0 +1,90 @@
++import { describe, expect, it } from "vitest";
++import { app } from "../server/app";
++
++async function get(path: string): Promise<{ status: number; body: any }> {
++  const res = await app.request(`/api${path}`);
++  return { status: res.status, body: await res.json() };
++}
++
++async function move(id: number, to: string, on: string) {
++  const res = await app.request(`/api/items/${id}/move`, {
++    method: "POST",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify({ to, on }),
++  });
++  expect(res.status).toBe(200);
++}
++
++describe("fil d'activité", () => {
++  it("liste les mouvements du plus récent au plus ancien", async () => {
++    const { body } = await get("/activity");
++    expect(body.total).toBe(16757);
++    expect(body.pages).toBe(336);
++    expect(body.movements).toHaveLength(50);
++    expect(body.movements[0]).toEqual({
++      id: 16700,
++      step: "sorti",
++      movedOn: "2026-12-21",
++      reference: "R-005601",
++      name: "Jeu de société ancien",
++      category: "jouet",
++      categoryLabel: "Jouets",
++    });
++    const dates = body.movements.map((m: { movedOn: string }) => m.movedOn);
++    expect(dates).toEqual([...dates].sort().reverse());
++  });
++
++  it("filtre par rayon et par étape, avec les comptes par étape du rayon", async () => {
++    const { body } = await get("/activity?category=velo&step=repare&page=2");
++    expect(body.counts).toEqual({ arrive: 741, trie: 594, repare: 459, en_rayon: 303, sorti: 151 });
++    expect(body.total).toBe(459);
++    expect(body.pages).toBe(10);
++    expect(body.movements[0]).toMatchObject({ id: 15121, reference: "R-005083", movedOn: "2026-08-26" });
++    expect(body.movements.every((m: { category: string; step: string }) => m.category === "velo" && m.step === "repare")).toBe(true);
++    const all = (await get("/activity")).body.counts;
++    expect(all).toEqual({ arrive: 5621, trie: 4438, repare: 3377, en_rayon: 2227, sorti: 1094 });
++  });
++
++  it("accepte des filtres inconnus et une page illisible", async () => {
++    const unknown = (await get("/activity?category=bateau")).body;
++    expect(unknown).toEqual({
++      movements: [],
++      counts: { arrive: 0, trie: 0, repare: 0, en_rayon: 0, sorti: 0 },
++      total: 0,
++      pages: 0,
++    });
++    expect((await get("/activity?step=perdu")).body.total).toBe(0);
++    expect((await get("/activity?page=abc")).body.movements[0].id).toBe(16700);
++  });
++
++  it("exporte en CSV tous les mouvements retenus par les filtres", async () => {
++    const res = await app.request("/api/exports/movements.csv?category=velo&step=repare");
++    expect(res.headers.get("Content-Type")).toContain("text/csv");
++    const lines = (await res.text()).split("\n");
++    expect(lines).toHaveLength(461);
++    expect(lines[0]).toBe("date;reference;nom;rayon;etape");
++    expect(lines[1]).toBe("2026-11-29;R-005612;Vélo enfant années 70;Cycles;Réparé");
++    expect(lines.at(-1)).toBe("");
++    const everything = await (await app.request("/api/exports/movements.csv")).text();
++    expect(everything.split("\n")).toHaveLength(16759);
++  });
++
++  it("prévient les pages ouvertes quand un objet avance", async () => {
++    const res = await app.request("/api/activity/stream");
++    expect(res.headers.get("Content-Type")).toBe("text/event-stream");
++    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
++    await move(4000, "en_rayon", "2027-01-05");
++    const { value } = await reader.read();
++    expect(new TextDecoder().decode(value)).toMatch(/^event: change\ndata: \d+\n\n$/);
++    await reader.cancel();
++    // le flux fermé ne gêne pas les écritures suivantes
++    await move(4000, "sorti", "2027-01-06");
++
++    const { body } = await get("/activity");
++    expect(body.movements.slice(0, 2).map((m: { step: string; movedOn: string }) => [m.step, m.movedOn])).toEqual([
++      ["sorti", "2027-01-06"],
++      ["en_rayon", "2027-01-05"],
++    ]);
++    expect(body.counts.en_rayon).toBe(2228);
++  });
++});

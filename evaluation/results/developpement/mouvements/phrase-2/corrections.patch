@@ -1,0 +1,422 @@
+diff --git a/server/activity.ts b/server/activity.ts
+new file mode 100644
+index 0000000..879edb4
+--- /dev/null
++++ b/server/activity.ts
+@@ -0,0 +1,61 @@
++import { Hono } from "hono";
++import { dataVersion, db } from "./db";
++import { csvCell } from "./exports";
++import type { ActivityMovement } from "./model";
++import { categoryLabel, STEP_LABELS, STEPS, type Step } from "./reference";
++
++const PAGE_SIZE = 50;
++
++// un filtre vide ('') n'élimine rien ; l'index movements_date donne l'ordre sans tri
++const FROM = "FROM movements JOIN items ON items.id = movements.item_id WHERE (?1 = '' OR items.category = ?1)";
++const FILTER = `${FROM} AND (?2 = '' OR movements.step = ?2)`;
++const COLUMNS = `movements.id, movements.step, movements.moved_on AS movedOn,
++  items.reference, items.name, items.category`;
++const ORDER = "ORDER BY movements.moved_on DESC, movements.id DESC";
++const selectPage = db.prepare(`SELECT ${COLUMNS} ${FILTER} ${ORDER} LIMIT ?3 OFFSET ?4`);
++const selectAll = db.prepare(`SELECT ${COLUMNS} ${FILTER} ${ORDER}`);
++const countBySteps = db.prepare(`SELECT movements.step, COUNT(*) AS count ${FROM} GROUP BY movements.step`);
++
++/** Nombre de mouvements de chaque étape pour le rayon donné ('' : tous les rayons). */
++function countSteps(category: string): Record<Step, number> {
++  const counts = Object.fromEntries(STEPS.map((step) => [step, 0])) as Record<Step, number>;
++  for (const row of countBySteps.all(category) as unknown as { step: Step; count: number }[]) {
++    counts[row.step] = row.count;
++  }
++  return counts;
++}
++
++export const activity = new Hono()
++  // le client relit le fil régulièrement : tant que les données n'ont pas changé, il reçoit un 304 sans corps
++  .get("/", (c) => {
++    const etag = `W/"${dataVersion()}"`;
++    c.header("ETag", etag);
++    c.header("Cache-Control", "no-cache");
++    if (c.req.header("If-None-Match") === etag) return c.body(null, 304);
++
++    const category = c.req.query("category") ?? "";
++    const step = c.req.query("step") ?? "";
++    const page = Math.max(1, Number.parseInt(c.req.query("page") ?? "1", 10) || 1);
++    const counts = countSteps(category);
++    const total =
++      step === ""
++        ? Object.values(counts).reduce((sum, count) => sum + count, 0)
++        : STEPS.includes(step as Step)
++          ? counts[step as Step]
++          : 0;
++    const movements = selectPage.all(category, step, PAGE_SIZE, (page - 1) * PAGE_SIZE) as unknown as ActivityMovement[];
++    return c.json({ movements, counts, total, pages: Math.ceil(total / PAGE_SIZE) });
++  })
++  .get("/movements.csv", (c) => {
++    const category = c.req.query("category") ?? "";
++    const step = c.req.query("step") ?? "";
++    // lecture ligne à ligne : pas de tableau intermédiaire de tous les mouvements
++    let csv = "date;reference;nom;rayon;etape\n";
++    for (const row of selectAll.iterate(category, step) as Iterable<ActivityMovement>) {
++      csv += `${row.movedOn};${csvCell(row.reference)};${csvCell(row.name)};`;
++      csv += `${csvCell(categoryLabel(row.category))};${STEP_LABELS[row.step]}\n`;
++    }
++    c.header("Content-Type", "text/csv; charset=utf-8");
++    c.header("Content-Disposition", 'attachment; filename="mouvements.csv"');
++    return c.body(csv);
++  });
+diff --git a/server/app.ts b/server/app.ts
+index e3166b8..a0918af 100644
+--- a/server/app.ts
++++ b/server/app.ts
+@@ -1,4 +1,5 @@
+ import { Hono } from "hono";
++import { activity } from "./activity";
+ import { donations } from "./donations";
+ import { events } from "./events";
+ import { exports } from "./exports";
+@@ -16,4 +17,5 @@ export const app = new Hono()
+   .route("/stats", stats)
+   .route("/exports", exports)
+   .route("/journal", journal)
++  .route("/activity", activity)
+   .notFound((c) => c.json({ error: "Adresse inconnue" }, 404));
+diff --git a/server/db.ts b/server/db.ts
+index d6c655e..83c38b2 100644
+--- a/server/db.ts
++++ b/server/db.ts
+@@ -44,6 +44,7 @@ const INDEXES = [
+   "CREATE INDEX items_date ON items(received_on)",
+   "CREATE INDEX items_donation ON items(donation_id)",
+   "CREATE INDEX movements_item ON movements(item_id)",
++  "CREATE INDEX movements_date ON movements(moved_on)",
+   "CREATE INDEX events_date ON events(date)",
+   "CREATE INDEX shifts_volunteer ON shifts(volunteer_id)",
+ ];
+diff --git a/server/model.ts b/server/model.ts
+index 71b3281..375dcb8 100644
+--- a/server/model.ts
++++ b/server/model.ts
+@@ -39,6 +39,14 @@ export interface Movement {
+   movedOn: string;
+ }
+ 
++/** Ligne du fil d'activité : un mouvement et l'objet concerné. */
++export interface ActivityMovement extends Movement {
++  id: number;
++  reference: string;
++  name: string;
++  category: string;
++}
++
+ export interface Donation {
+   id: number;
+   donor: string;
+diff --git a/src/ActivityPage.tsx b/src/ActivityPage.tsx
+new file mode 100644
+index 0000000..f91e595
+--- /dev/null
++++ b/src/ActivityPage.tsx
+@@ -0,0 +1,91 @@
++import { type ChangeEvent, useState } from "react";
++import type { ActivityMovement } from "../server/model";
++import { categoryLabel, getCategories, STEP_LABELS, STEPS, type Step } from "../server/reference";
++import { formatDate, plural } from "./format";
++import { useLiveApi } from "./hooks";
++
++const COLUMNS = ["Date", "Référence", "Objet", "Rayon", "Étape"];
++// les rayons sont des données de référence : inutile de les demander au serveur
++const CATEGORIES = getCategories();
++
++interface Activity {
++  movements: ActivityMovement[];
++  counts: Record<Step, number>;
++  total: number;
++  pages: number;
++}
++
++export function ActivityPage() {
++  const [category, setCategory] = useState("");
++  const [step, setStep] = useState("");
++  const [page, setPage] = useState(1);
++
++  const filters = new URLSearchParams({ category, step });
++  const { data, error } = useLiveApi<Activity>(`/activity?${filters}&page=${page}`, 5000);
++  const total = data ? Object.values(data.counts).reduce((sum, count) => sum + count, 0) : 0;
++
++  const choose = (set: (value: string) => void) => (event: ChangeEvent<HTMLSelectElement>) => {
++    set(event.target.value);
++    setPage(1);
++  };
++
++  return (
++    <section>
++      <h2>Activité</h2>
++      <div className="filters">
++        <select aria-label="Rayon" value={category} onChange={choose(setCategory)}>
++          <option value="">Tous les rayons</option>
++          {CATEGORIES.map((entry) => (
++            <option key={entry.code} value={entry.code}>
++              {entry.label}
++            </option>
++          ))}
++        </select>
++        <select aria-label="Étape" value={step} onChange={choose(setStep)}>
++          <option value="">Toutes les étapes{data && ` (${total})`}</option>
++          {STEPS.map((entry) => (
++            <option key={entry} value={entry}>
++              {STEP_LABELS[entry]}
++              {data && ` (${data.counts[entry]})`}
++            </option>
++          ))}
++        </select>
++        <a href={`/api/activity/movements.csv?${filters}`} download>
++          Exporter en CSV
++        </a>
++      </div>
++      {error && <p role="alert">{error}</p>}
++      <table>
++        <thead>
++          <tr>
++            {COLUMNS.map((column) => (
++              <th key={column}>{column}</th>
++            ))}
++          </tr>
++        </thead>
++        <tbody>
++          {data?.movements.map((movement) => (
++            <tr key={movement.id}>
++              <td>{formatDate(movement.movedOn)}</td>
++              <td>{movement.reference}</td>
++              <td>{movement.name}</td>
++              <td>{categoryLabel(movement.category)}</td>
++              <td>{STEP_LABELS[movement.step]}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++      {data && (
++        <p className="pager">
++          <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>
++            Précédent
++          </button>
++          {plural(data.total, "mouvement")}, page {page} sur {Math.max(1, data.pages)}
++          <button type="button" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>
++            Suivant
++          </button>
++        </p>
++      )}
++    </section>
++  );
++}
+diff --git a/src/App.tsx b/src/App.tsx
+index f6ea7b9..f870888 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,4 +1,5 @@
+ import { useState } from "react";
++import { ActivityPage } from "./ActivityPage";
+ import { DonationsPage } from "./DonationsPage";
+ import { EventsPage } from "./EventsPage";
+ import { useNow } from "./hooks";
+@@ -10,6 +11,7 @@ const TABS = [
+   { id: "donations", label: "Dons" },
+   { id: "events", label: "Événements" },
+   { id: "stats", label: "Bilan" },
++  { id: "activity", label: "Activité" },
+ ] as const;
+ type Tab = (typeof TABS)[number]["id"];
+ 
+@@ -42,6 +44,7 @@ export function App() {
+         {tab === "donations" && <DonationsPage />}
+         {tab === "events" && <EventsPage />}
+         {tab === "stats" && <StatsPage />}
++        {tab === "activity" && <ActivityPage />}
+       </main>
+     </>
+   );
+diff --git a/src/api.ts b/src/api.ts
+index 01462bb..2f29d3f 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -20,6 +20,21 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
+   }
+ }
+ 
++/**
++ * Relecture conditionnelle : `null` si la ressource n'a pas changé depuis la version `etag` (réponse 304 sans corps).
++ * Pas de nouvel essai ici : la relecture suivante en tient lieu.
++ */
++export async function getJsonIfChanged<T>(
++  path: string,
++  etag: string,
++  signal: AbortSignal,
++): Promise<{ data: T; etag: string } | null> {
++  const headers: Record<string, string> = etag ? { "If-None-Match": etag } : {};
++  const res = await fetch(`/api${path}`, { signal, headers, cache: "no-store" });
++  if (res.status === 304) return null;
++  return { data: await parse<T>(res), etag: res.headers.get("ETag") ?? "" };
++}
++
+ export async function postJson<T>(path: string, body: unknown): Promise<T> {
+   const res = await fetch(`/api${path}`, {
+     method: "POST",
+diff --git a/src/hooks.ts b/src/hooks.ts
+index d7da9db..dfc820b 100644
+--- a/src/hooks.ts
++++ b/src/hooks.ts
+@@ -1,5 +1,5 @@
+ import { useEffect, useRef, useState } from "react";
+-import { getJson } from "./api";
++import { getJson, getJsonIfChanged } from "./api";
+ 
+ interface Loaded<T> {
+   data: T | null;
+@@ -24,6 +24,49 @@ export function useApi<T>(path: string | null, revision = 0): Loaded<T> {
+   return state;
+ }
+ 
++/**
++ * Ressource de l'API tenue à jour : relue à l'intervalle demandé tant que l'onglet est visible,
++ * et aussitôt qu'il le redevient. Une relecture sans changement ne redessine rien.
++ */
++export function useLiveApi<T>(path: string, intervalMs: number): Loaded<T> {
++  const [state, setState] = useState<Loaded<T>>({ data: null, error: null });
++
++  useEffect(() => {
++    const controller = new AbortController();
++    let etag = "";
++    let pending = false;
++    const refresh = () => {
++      if (pending || document.hidden) return;
++      pending = true;
++      getJsonIfChanged<T>(path, etag, controller.signal)
++        .then((fresh) => {
++          if (fresh) {
++            etag = fresh.etag;
++            setState({ data: fresh.data, error: null });
++          } else {
++            setState((current) => (current.error ? { data: current.data, error: null } : current));
++          }
++        })
++        .catch((error: Error) => {
++          if (!controller.signal.aborted) setState((current) => ({ data: current.data, error: error.message }));
++        })
++        .finally(() => {
++          pending = false;
++        });
++    };
++    refresh();
++    const timer = setInterval(refresh, intervalMs);
++    document.addEventListener("visibilitychange", refresh);
++    return () => {
++      controller.abort();
++      clearInterval(timer);
++      document.removeEventListener("visibilitychange", refresh);
++    };
++  }, [path, intervalMs]);
++
++  return state;
++}
++
+ /** Heure courante, rafraîchie à l'intervalle demandé. */
+ export function useNow(intervalMs: number): Date {
+   const [now, setNow] = useState(() => new Date());
+diff --git a/tests/activity.test.ts b/tests/activity.test.ts
+new file mode 100644
+index 0000000..b1a1e88
+--- /dev/null
++++ b/tests/activity.test.ts
+@@ -0,0 +1,92 @@
++import { describe, expect, it } from "vitest";
++import { app } from "../server/app";
++
++async function get(path: string, headers: Record<string, string> = {}) {
++  const res = await app.request(`/api${path}`, { headers });
++  return { status: res.status, etag: res.headers.get("ETag") ?? "", body: res.status === 200 ? await res.json() : null };
++}
++
++async function move(id: number, to: string, on: string) {
++  const res = await app.request(`/api/items/${id}/move`, {
++    method: "POST",
++    headers: { "Content-Type": "application/json" },
++    body: JSON.stringify({ to, on }),
++  });
++  expect(res.status).toBe(200);
++}
++
++describe("fil d'activité", () => {
++  it("liste les mouvements du plus récent au plus ancien", async () => {
++    const { body } = await get("/activity");
++    expect(body.total).toBe(16757);
++    expect(body.pages).toBe(336);
++    expect(body.movements).toHaveLength(50);
++    expect(body.movements[0]).toEqual({
++      id: 16700,
++      step: "sorti",
++      movedOn: "2026-12-21",
++      reference: "R-005601",
++      name: "Jeu de société ancien",
++      category: "jouet",
++    });
++    // à date égale, le dernier enregistré passe devant
++    expect(body.movements.slice(1, 3).map((m: { id: number }) => m.id)).toEqual([16751, 16710]);
++    const dates = body.movements.map((m: { movedOn: string }) => m.movedOn);
++    expect(dates).toEqual([...dates].sort().reverse());
++    expect((await get("/activity?page=336")).body.movements).toHaveLength(7);
++  });
++
++  it("filtre par rayon et par étape, avec le nombre de mouvements de chaque étape du rayon", async () => {
++    const { body } = await get("/activity?category=velo&step=sorti");
++    expect(body.counts).toEqual({ arrive: 741, trie: 594, repare: 459, en_rayon: 303, sorti: 151 });
++    expect(body.total).toBe(151);
++    expect(body.pages).toBe(4);
++    expect(body.movements[0]).toMatchObject({ reference: "R-005534", step: "sorti", movedOn: "2026-11-22" });
++    expect(body.movements.every((m: { category: string; step: string }) => m.category === "velo" && m.step === "sorti")).toBe(true);
++    expect((await get("/activity?category=velo")).body.total).toBe(741 + 594 + 459 + 303 + 151);
++    expect((await get("/activity?step=sorti")).body.counts.sorti).toBe(1094);
++  });
++
++  it("accepte des filtres inconnus", async () => {
++    expect((await get("/activity?step=__proto__")).body).toMatchObject({ movements: [], total: 0, pages: 0 });
++    const unknown = (await get("/activity?category=bateau")).body;
++    expect(unknown.total).toBe(0);
++    expect(unknown.counts.arrive).toBe(0);
++  });
++
++  it("ne renvoie rien tant que rien n'a bougé, et le nouveau mouvement dès qu'un objet avance", async () => {
++    // R-004000 en est à l'étape « Réparé »
++    const { category } = (await get("/items/4000")).body;
++    const path = `/activity?category=${category}`;
++    const first = await get(path);
++    expect(first.etag).toMatch(/^W\/"\d+"$/);
++    const same = await get(path, { "If-None-Match": first.etag });
++    expect(same).toEqual({ status: 304, etag: first.etag, body: null });
++
++    await move(4000, "en_rayon", "2026-12-30");
++    const fresh = await get(path, { "If-None-Match": first.etag });
++    expect(fresh.status).toBe(200);
++    expect(fresh.etag).not.toBe(first.etag);
++    expect(fresh.body.movements[0]).toMatchObject({ reference: "R-004000", step: "en_rayon", movedOn: "2026-12-30" });
++    expect(fresh.body.counts.en_rayon).toBe(first.body.counts.en_rayon + 1);
++  });
++});
++
++describe("export du fil", () => {
++  it("exporte tous les mouvements retenus par les filtres", async () => {
++    const res = await app.request("/api/activity/movements.csv?category=velo&step=sorti");
++    expect(res.headers.get("Content-Type")).toContain("text/csv");
++    expect(res.headers.get("Content-Disposition")).toContain("mouvements.csv");
++    const lines = (await res.text()).split("\n");
++    expect(lines).toHaveLength(153);
++    expect(lines[0]).toBe("date;reference;nom;rayon;etape");
++    expect(lines[1]).toBe("2026-11-22;R-005534;Vélo de ville comme neuf;Cycles;Sorti");
++    expect(lines.at(-1)).toBe("");
++  });
++
++  it("exporte tout le fil sans filtre", async () => {
++    const text = await (await app.request("/api/activity/movements.csv")).text();
++    // en-tête, 16 757 mouvements d'origine plus celui du test précédent, ligne vide finale
++    expect(text.split("\n")).toHaveLength(1 + 16758 + 1);
++  });
++});

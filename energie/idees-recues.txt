@@ -1,14 +1,14 @@
-Repos : 11.6 W (soustrait)
+Repos : 7.7 W (soustrait)
 
 Texte en boucle : += → tableau + join (1000 morceaux, texte lu ensuite)
-   60.1 → 124 µJ par opération ; gain -108 % [-160 % ; -70 %] PERTE
+   81.6 → 157 µJ par opération ; gain -100 % [-140 % ; -47 %] PERTE
 Expression régulière : dans la fonction → en haut du fichier
-   0.477 → 0.463 µJ par opération ; gain 4 % [-16 % ; 42 %] non significatif
+   0.627 → 0.694 µJ par opération ; gain -2 % [-32 % ; 19 %] NON SIGNIFICATIF
 new RegExp(texte) à chaque passage → créée une fois
-   1.32 → 0.506 µJ par opération ; gain 66 % [58 % ; 69 %] GAIN
+   1.29 → 0.544 µJ par opération ; gain 63 % [30 % ; 70 %] GAIN
 Cas attendu : throw/catch → simple valeur de retour
-   10.7 → 0.00386 µJ par opération ; gain 100 % [100 % ; 100 %] GAIN
+   15.0 → 0.00636 µJ par opération ; gain 100 % [100 % ; 100 %] GAIN
 Copie d'un petit objet : JSON.parse(JSON.stringify()) → structuredClone
-   9.63 → 15.5 µJ par opération ; gain -58 % [-75 % ; -1 %] PERTE
+   12.5 → 22.3 µJ par opération ; gain -67 % [-137 % ; -48 %] PERTE
 reduce avec {...acc} → objet modifié sur place (1000 clés)
-   5.61e+5 → 705 µJ par opération ; gain 100 % [100 % ; 100 %] GAIN
+   7.17e+5 → 805 µJ par opération ; gain 100 % [100 % ; 100 %] GAIN

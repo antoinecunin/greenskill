@@ -1,0 +1,503 @@
+diff --git a/server/app.ts b/server/app.ts
+index e3166b8..972da7b 100644
+--- a/server/app.ts
++++ b/server/app.ts
+@@ -1,5 +1,6 @@
+ import { Hono } from "hono";
+ import { donations } from "./donations";
++import { donors } from "./donors";
+ import { events } from "./events";
+ import { exports } from "./exports";
+ import { items } from "./items";
+@@ -12,6 +13,7 @@ export const app = new Hono()
+   .get("/health", (c) => c.json({ ok: true }))
+   .route("/items", items)
+   .route("/donations", donations)
++  .route("/donors", donors)
+   .route("/events", events)
+   .route("/stats", stats)
+   .route("/exports", exports)
+diff --git a/server/donors.ts b/server/donors.ts
+new file mode 100644
+index 0000000..24acbfa
+--- /dev/null
++++ b/server/donors.ts
+@@ -0,0 +1,106 @@
++import { Hono } from "hono";
++import { db, transaction } from "./db";
++import { record } from "./journal";
++import type { DonorDonation, DonorSummary } from "./model";
++
++const MAX_LINES = 1000;
++
++// les donateurs sans aucun don (tout juste importés) figurent aussi dans la liste
++const SUMMARY = `
++  SELECT donors.id, donors.name, donors.city, COUNT(donations.id) AS donations,
++         ROUND(COALESCE(SUM(donations.weight), 0), 1) AS weight, MAX(donations.received_on) AS lastDonation
++  FROM donors LEFT JOIN donations ON donations.donor_id = donors.id`;
++const selectSummaries = db.prepare(`${SUMMARY} GROUP BY donors.id ORDER BY donors.id`);
++const selectSummary = db.prepare(`${SUMMARY} WHERE donors.id = ? GROUP BY donors.id`);
++const selectDonationsOfDonor = db.prepare(
++  `SELECT id, received_on AS receivedOn, weight FROM donations
++   WHERE donor_id = ? ORDER BY received_on DESC, id DESC`,
++);
++// objets de tous les dons du donateur en une seule requête, au lieu d'une par don
++const selectItemsOfDonor = db.prepare(
++  `SELECT items.donation_id, items.id, items.reference, items.name
++   FROM items JOIN donations ON donations.id = items.donation_id
++   WHERE donations.donor_id = ? ORDER BY items.id`,
++);
++const selectIdentities = db.prepare("SELECT name, city FROM donors");
++const addDonor = db.prepare("INSERT INTO donors (name, city) VALUES (?, ?)");
++
++// ordre alphabétique français : « Élise » avec les E, pas après le Z comme dans la base
++const alphabetical = new Intl.Collator("fr", { sensitivity: "base" });
++
++/** Forme de comparaison : sans accents, sans majuscules, espaces simplifiés. « Élise  Morel » devient « elise morel ». */
++export function searchKey(text: string): string {
++  return text
++    .normalize("NFD")
++    .replace(/\p{M}/gu, "")
++    .toLowerCase()
++    .replace(/\s+/g, " ")
++    .trim();
++}
++
++/** Un donateur est déjà connu si une fiche porte le même nom dans la même ville (des homonymes vivent ailleurs). */
++const identity = (name: string, city: string) => `${searchKey(name)};${searchKey(city)}`;
++
++export const donors = new Hono()
++  .get("/", (c) => {
++    const text = searchKey(c.req.query("q") ?? "");
++    const list = (selectSummaries.all() as unknown as DonorSummary[])
++      .filter((donor) => searchKey(donor.name).includes(text))
++      .sort((a, b) => alphabetical.compare(a.name, b.name) || a.id - b.id);
++    return c.json(list);
++  })
++  .get("/:id{[0-9]+}", (c) => {
++    const donor = selectSummary.get(Number(c.req.param("id"))) as unknown as DonorSummary | undefined;
++    if (!donor) return c.json({ error: "Donateur inconnu" }, 404);
++    const history = selectDonationsOfDonor.all(donor.id) as unknown as DonorDonation[];
++    const byId = new Map<number, DonorDonation>();
++    for (const donation of history) {
++      donation.items = [];
++      byId.set(donation.id, donation);
++    }
++    const items = selectItemsOfDonor.all(donor.id) as unknown as {
++      donation_id: number;
++      id: number;
++      reference: string;
++      name: string;
++    }[];
++    for (const item of items) {
++      byId.get(item.donation_id)?.items.push({ id: item.id, reference: item.reference, name: item.name });
++    }
++    return c.json({ ...donor, history });
++  })
++  // Donateurs collés depuis un tableur : nom;ville (ou séparés par une tabulation)
++  .post("/import", async (c) => {
++    const text = await c.req.text();
++    // chaque ligne garde son numéro dans le texte collé, pour que les refus soient faciles à retrouver
++    const lines = text
++      .split("\n")
++      .map((line, index) => ({ line: index + 1, cells: line.split(/[;\t]/).map((cell) => cell.trim()) }))
++      .filter(({ cells }) => cells.some((cell) => cell !== ""));
++    // ligne d'en-tête éventuellement copiée avec le tableau
++    const [first] = lines;
++    if (first && identity(first.cells[0] ?? "", first.cells[1] ?? "") === "nom;ville") lines.shift();
++    if (lines.length > MAX_LINES) return c.json({ error: `${MAX_LINES} lignes au maximum` }, 413);
++
++    const rows = selectIdentities.all() as unknown as { name: string; city: string }[];
++    const known = new Set(rows.map((row) => identity(row.name, row.city)));
++    const created: string[] = [];
++    const rejected: { line: number; reason: string }[] = [];
++    let skipped = 0;
++    transaction(() => {
++      for (const { line, cells: [name = "", city = ""] } of lines) {
++        const key = identity(name, city);
++        if (!name || !city) {
++          rejected.push({ line, reason: "nom ou ville manquant" });
++        } else if (known.has(key)) {
++          skipped++;
++        } else {
++          addDonor.run(name.replace(/\s+/g, " "), city.replace(/\s+/g, " "));
++          known.add(key);
++          created.push(`${name} (${city})`);
++        }
++      }
++    });
++    record("donateur", ...created);
++    return c.json({ created: created.length, known: skipped, rejected });
++  });
+diff --git a/server/model.ts b/server/model.ts
+index 71b3281..79ca590 100644
+--- a/server/model.ts
++++ b/server/model.ts
+@@ -47,6 +47,22 @@ export interface Donation {
+   items: { id: number; name: string }[];
+ }
+ 
++export interface DonorSummary {
++  id: number;
++  name: string;
++  city: string;
++  donations: number;
++  weight: number;
++  lastDonation: string | null;
++}
++
++export interface DonorDonation {
++  id: number;
++  receivedOn: string;
++  weight: number;
++  items: { id: number; reference: string; name: string }[];
++}
++
+ export interface EventSummary {
+   id: number;
+   title: string;
+diff --git a/src/App.tsx b/src/App.tsx
+index f6ea7b9..f95ad85 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,5 +1,6 @@
+ import { useState } from "react";
+ import { DonationsPage } from "./DonationsPage";
++import { DonorsPage } from "./DonorsPage";
+ import { EventsPage } from "./EventsPage";
+ import { useNow } from "./hooks";
+ import { ItemsPage } from "./ItemsPage";
+@@ -8,6 +9,7 @@ import { StatsPage } from "./StatsPage";
+ const TABS = [
+   { id: "items", label: "Objets" },
+   { id: "donations", label: "Dons" },
++  { id: "donors", label: "Donateurs" },
+   { id: "events", label: "Événements" },
+   { id: "stats", label: "Bilan" },
+ ] as const;
+@@ -40,6 +42,7 @@ export function App() {
+       <main>
+         {tab === "items" && <ItemsPage />}
+         {tab === "donations" && <DonationsPage />}
++        {tab === "donors" && <DonorsPage />}
+         {tab === "events" && <EventsPage />}
+         {tab === "stats" && <StatsPage />}
+       </main>
+diff --git a/src/DonorsPage.tsx b/src/DonorsPage.tsx
+new file mode 100644
+index 0000000..77a00ed
+--- /dev/null
++++ b/src/DonorsPage.tsx
+@@ -0,0 +1,135 @@
++import { type FormEvent, useState } from "react";
++import type { DonorDonation, DonorSummary } from "../server/model";
++import { postText } from "./api";
++import { formatDate, formatWeight, plural } from "./format";
++import { useApi, useSettled } from "./hooks";
++
++const COLUMNS = ["Donateur", "Ville", "Dons", "Poids total", "Dernier don"];
++
++interface ImportResult {
++  created: number;
++  known: number;
++  rejected: { line: number; reason: string }[];
++}
++
++function DonorPanel({ id }: { id: number }) {
++  const { data: donor, error } = useApi<DonorSummary & { history: DonorDonation[] }>(`/donors/${id}`);
++  if (!donor) return <aside>{error ?? "Chargement…"}</aside>;
++
++  return (
++    <aside>
++      <h3>{donor.name}</h3>
++      <p>
++        {donor.city}, {plural(donor.donations, "don")}, {formatWeight(donor.weight)}
++      </p>
++      {donor.history.length === 0 && <p>Aucun don pour l'instant.</p>}
++      <ul className="cards">
++        {donor.history.map((donation) => (
++          <li key={donation.id}>
++            <strong>{formatDate(donation.receivedOn)}</strong>, {formatWeight(donation.weight)}
++            <ul>
++              {donation.items.map((item) => (
++                <li key={item.id}>
++                  {item.reference} {item.name}
++                </li>
++              ))}
++            </ul>
++          </li>
++        ))}
++      </ul>
++    </aside>
++  );
++}
++
++function DonorImport({ onDone }: { onDone: () => void }) {
++  const [text, setText] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [message, setMessage] = useState("");
++
++  const submit = async (event: FormEvent) => {
++    event.preventDefault();
++    setBusy(true);
++    try {
++      const result = await postText<ImportResult>("/donors/import", text);
++      const parts = [`${plural(result.created, "donateur")} ajouté${result.created > 1 ? "s" : ""}`];
++      if (result.known > 0) parts.push(`${result.known} déjà connu${result.known > 1 ? "s" : ""}`);
++      for (const { line, reason } of result.rejected) parts.push(`ligne ${line} : ${reason}`);
++      setMessage(`${parts.join(", ")}.`);
++      setText("");
++      onDone();
++    } catch (error) {
++      setMessage((error as Error).message);
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  return (
++    <form className="import" onSubmit={(e) => void submit(e)}>
++      <label htmlFor="donor-import">Coller des donateurs depuis un tableur (nom;ville, un par ligne)</label>
++      <textarea
++        id="donor-import"
++        rows={4}
++        placeholder={"Awa Morel;Rennes\nHugo Vidal;Bruz"}
++        value={text}
++        onChange={(e) => setText(e.target.value)}
++      />
++      <button type="submit" disabled={busy || text.trim() === ""}>
++        Importer
++      </button>
++      {message && <p role="status">{message}</p>}
++    </form>
++  );
++}
++
++export function DonorsPage() {
++  const [text, setText] = useState("");
++  const [selected, setSelected] = useState<number | null>(null);
++  const [revision, setRevision] = useState(0);
++  const query = useSettled(text.trim(), 300);
++  const { data, error } = useApi<DonorSummary[]>(`/donors?q=${encodeURIComponent(query)}`, revision);
++  const donors = data ?? [];
++
++  return (
++    <section>
++      <h2>Donateurs</h2>
++      <div className="filters">
++        <input
++          type="search"
++          aria-label="Rechercher un donateur"
++          placeholder="Nom du donateur"
++          value={text}
++          onChange={(e) => setText(e.target.value)}
++        />
++        {data && <span>{plural(donors.length, "donateur")}</span>}
++      </div>
++      <DonorImport onDone={() => setRevision((value) => value + 1)} />
++      {error && <p role="alert">{error}</p>}
++      {selected !== null && <DonorPanel key={selected} id={selected} />}
++      <table>
++        <thead>
++          <tr>
++            {COLUMNS.map((column) => (
++              <th key={column}>{column}</th>
++            ))}
++          </tr>
++        </thead>
++        <tbody>
++          {donors.map((donor) => (
++            <tr key={donor.id} className={donor.id === selected ? "selected" : undefined}>
++              <td>
++                <button type="button" className="link" onClick={() => setSelected(donor.id)}>
++                  {donor.name}
++                </button>
++              </td>
++              <td>{donor.city}</td>
++              <td>{donor.donations}</td>
++              <td>{formatWeight(donor.weight)}</td>
++              <td>{donor.lastDonation ? formatDate(donor.lastDonation) : "—"}</td>
++            </tr>
++          ))}
++        </tbody>
++      </table>
++    </section>
++  );
++}
+diff --git a/src/api.ts b/src/api.ts
+index 01462bb..a4a56b5 100644
+--- a/src/api.ts
++++ b/src/api.ts
+@@ -28,3 +28,13 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
+   });
+   return parse<T>(res);
+ }
++
++/** Envoi de texte brut, par exemple des lignes collées depuis un tableur. */
++export async function postText<T>(path: string, text: string): Promise<T> {
++  const res = await fetch(`/api${path}`, {
++    method: "POST",
++    headers: { "Content-Type": "text/plain; charset=utf-8" },
++    body: text,
++  });
++  return parse<T>(res);
++}
+diff --git a/src/app.css b/src/app.css
+index 7c00d5c..9b3a1e3 100644
+--- a/src/app.css
++++ b/src/app.css
+@@ -97,3 +97,16 @@ aside {
+ .bars span {
+   width: 12rem;
+ }
++.import {
++  display: grid;
++  gap: 0.5rem;
++  max-width: 32rem;
++  margin: 1rem 0;
++}
++.import textarea {
++  font: inherit;
++  padding: 0.35rem 0.6rem;
++}
++.import button {
++  justify-self: start;
++}
+diff --git a/tests/donors.test.ts b/tests/donors.test.ts
+new file mode 100644
+index 0000000..15a2698
+--- /dev/null
++++ b/tests/donors.test.ts
+@@ -0,0 +1,132 @@
++import { describe, expect, it } from "vitest";
++import { app } from "../server/app";
++import { searchKey } from "../server/donors";
++
++// fichier à part : les imports ajoutent des donateurs, ce qui changerait les chiffres de api.test.ts
++
++async function get(path: string): Promise<{ status: number; body: any }> {
++  const res = await app.request(`/api${path}`);
++  return { status: res.status, body: await res.json() };
++}
++
++async function paste(text: string): Promise<{ status: number; body: any }> {
++  const res = await app.request("/api/donors/import", { method: "POST", body: text });
++  return { status: res.status, body: await res.json() };
++}
++
++describe("liste des donateurs", () => {
++  it("donne ville, nombre de dons, poids total et dernier don", async () => {
++    const { body } = await get("/donors");
++    expect(body).toHaveLength(600);
++    expect(body[0]).toEqual({
++      id: 70,
++      name: "Awa Benali",
++      city: "Rennes",
++      donations: 7,
++      weight: 135.1,
++      lastDonation: "2026-03-30",
++    });
++    // même total que le classement du bilan
++    expect(body.find((d: { id: number }) => d.id === 91)).toMatchObject({ weight: 274.1, donations: 14 });
++  });
++
++  it("garde les donateurs qui n'ont encore rien donné", async () => {
++    const { body } = await get("/donors");
++    expect(body.find((d: { id: number }) => d.id === 600)).toEqual({
++      id: 600,
++      name: "Gaëlle Perrin",
++      city: "Rennes",
++      donations: 0,
++      weight: 0,
++      lastDonation: null,
++    });
++  });
++
++  it("classe par ordre alphabétique français", async () => {
++    const names: string[] = (await get("/donors")).body.map((d: { name: string }) => d.name);
++    const firstElise = names.findIndex((name) => name.startsWith("Élise"));
++    expect(names[firstElise - 1]?.startsWith("Driss")).toBe(true);
++    expect(names.at(-1)?.startsWith("Katia")).toBe(true);
++  });
++
++  it("recherche par nom sans tenir compte des accents ni des majuscules", async () => {
++    const { body } = await get("/donors?q=elise");
++    expect(body).toHaveLength(68);
++    expect(body.every((d: { name: string }) => d.name.startsWith("Élise"))).toBe(true);
++    expect((await get(`/donors?q=${encodeURIComponent("ÉLISE  vidal")}`)).body).toHaveLength(10);
++    // la ville n'entre pas dans la recherche
++    expect((await get("/donors?q=rennes")).body).toEqual([]);
++    expect((await get("/donors?q=%20")).body).toHaveLength(600);
++  });
++});
++
++describe("historique d'un donateur", () => {
++  it("liste ses dons du plus récent au plus ancien, avec leurs objets", async () => {
++    const { body } = await get("/donors/91");
++    expect(body).toMatchObject({ id: 91, name: "Bruno Tanguy", city: "Betton", donations: 14 });
++    expect(body.history).toHaveLength(14);
++    expect(body.history[0]).toEqual({
++      id: 2706,
++      receivedOn: "2026-10-22",
++      weight: 13.8,
++      items: [
++        { id: 5440, reference: "R-005440", name: "Jeu de société bleu" },
++        { id: 5441, reference: "R-005441", name: "Remorque comme neuf" },
++      ],
++    });
++    const dates = body.history.map((d: { receivedOn: string }) => d.receivedOn);
++    expect(dates).toEqual([...dates].sort().reverse());
++  });
++
++  it("répond aussi pour un donateur sans don, et refuse un inconnu", async () => {
++    expect((await get("/donors/600")).body.history).toEqual([]);
++    expect((await get("/donors/99999")).status).toBe(404);
++  });
++});
++
++describe("import de donateurs", () => {
++  it("ajoute les nouveaux et ignore ceux déjà connus", async () => {
++    const text = [
++      "nom;ville",
++      "Zoé Lambert;Rennes",
++      "awa morel ; RENNES", // déjà connue (n° 328), malgré la casse et les espaces
++      "Awa Morel;Saint-Malo", // homonyme d'une autre ville : nouvelle fiche
++      "Zoé Lambert;Rennes", // doublon dans le collage même
++      "Paul Martin\tBruz", // tabulation, comme un copier-coller de tableur
++      "",
++      "Sans ville",
++      ";Rennes",
++    ].join("\r\n");
++    const { status, body } = await paste(text);
++    expect(status).toBe(200);
++    expect(body).toEqual({
++      created: 3,
++      known: 2,
++      rejected: [
++        { line: 8, reason: "nom ou ville manquant" },
++        { line: 9, reason: "nom ou ville manquant" },
++      ],
++    });
++
++    const found = (await get("/donors?q=zoe")).body;
++    expect(found).toEqual([{ id: 601, name: "Zoé Lambert", city: "Rennes", donations: 0, weight: 0, lastDonation: null }]);
++    expect((await get("/donors?q=paul")).body[0]).toMatchObject({ name: "Paul Martin", city: "Bruz" });
++    expect((await get("/donors")).body).toHaveLength(603);
++    expect((await get("/journal")).body[0]).toMatchObject({ action: "donateur", detail: "Paul Martin (Bruz)" });
++
++    // le même collage une seconde fois n'ajoute plus rien
++    expect((await paste(text)).body).toMatchObject({ created: 0, known: 5 });
++  });
++
++  it("refuse un collage trop long", async () => {
++    expect((await paste("A;B\n".repeat(1001))).status).toBe(413);
++  });
++});
++
++describe("comparaison des noms", () => {
++  it("ignore accents, majuscules et espaces en trop", () => {
++    expect(searchKey("  Élise   Le Goff ")).toBe("elise le goff");
++    expect(searchKey("GAËLLE")).toBe("gaelle");
++    expect(searchKey("Pacé")).toBe(searchKey("pace"));
++  });
++});

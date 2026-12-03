@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!green-code/config", "!corpus", "!evaluation/results"]
+    "includes": [
+      "**",
+      "!green-code/config",
+      "!green-code/SKILL.md",
+      "!corpus",
+      "!evaluation/results"
+    ]
   },
   "formatter": {
     "enabled": true,
