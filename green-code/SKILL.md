@@ -1,11 +1,17 @@
 ---
-name: green-code
-description: Détecte, corrige et mesure (avant / après) dans du code TypeScript, JavaScript, React ou Node les structures qui gaspillent processeur, mémoire, réseau ou entrées/sorties (requêtes en boucle, N+1, exceptions utilisées comme tests, copies répétées, minuteurs jamais arrêtés, dépendances inutiles). Use this skill when the user asks to reduce resource or energy consumption, do a green IT or eco-design review, find wasteful code, or check that new code does not over-consume.
+name: greenskill-analyser
+description: Détecte, corrige et mesure (avant / après) dans du code TypeScript, JavaScript, React, Node ou three.js les structures qui gaspillent processeur, puce graphique, mémoire, réseau ou entrées/sorties (requêtes en boucle, N+1, exceptions utilisées comme tests, copies répétées, minuteurs jamais arrêtés, décor 3D redessiné pour rien, dépendances inutiles). À utiliser quand on demande « réduis la consommation de … » (un fichier, un dossier, une fonction, une page). Use this skill when the user asks to reduce resource or energy consumption, do a green IT or eco-design review, find wasteful code, or check that new code does not over-consume.
 ---
 
 # Code sobre
 
 Trouver le gaspillage avec des outils, juger chaque constat, corriger ce qui compte, et ne rien affirmer sans mesure.
+
+## Ce qui est demandé
+
+- « Réduis la consommation de *telle portion de code* » : toute la démarche, sur cette portion et ce qu'elle appelle. Passer les fichiers ou dossiers visés à `detect.mjs`.
+- `/greenskill-analyser` seul, ou suivi de fichiers : étapes 1 à 3, puis le bilan des constats classés du plus coûteux au plus léger. Ne rien modifier, et proposer de corriger.
+- Relecture de code qu'on vient d'écrire : voir la fin de l'étape 3.
 
 ## Démarche
 
@@ -33,9 +39,11 @@ Trouver le gaspillage avec des outils, juger chaque constat, corriger ce qui com
 
    Si l'interrogation régulière est remplacée par un envoi du serveur (SSE, WebSocket) : relire une fois à chaque reconnexion, sinon les changements survenus pendant la coupure sont perdus. En HTTP/1.1, le navigateur n'ouvre que 6 connexions par site, donc 6 onglets.
 
+   Pour un décor animé (three.js, WebGL, canvas), lire [decor-3d.md](decor-3d.md) : la plus grande partie du gaspillage y échappe aux outils.
+
    Si on ne demande qu'une relecture, s'arrêter ici et rendre les constats. Pour du code qu'on vient d'écrire, s'en tenir à ce code : corriger ce qu'on a trouvé, relancer les tests, dire en quelques lignes ce qui a changé et passer les étapes 4 et 7, sauf demande de mesure.
 
-4. **Écrire les scénarios de mesure** dans `.green/scenarios.json`, avant de corriger : les demandes au serveur et les pages touchées par les constats retenus, au plus 6 demandes et 2 pages. Le format est en tête de `scripts/measure.mjs`. Choisir des usages réels, pas des cas fabriqués pour gonfler le gain. Ajouter un témoin, une demande dont le code ne sera pas touché : l'écart qu'il montre est le seuil sous lequel les autres gains ne prouvent rien.
+4. **Écrire les scénarios de mesure** dans `.green/scenarios.json`, avant de corriger : les demandes au serveur et les pages touchées par les constats retenus, au plus 6 demandes et 2 pages. Pour une page avec un décor animé, donner `scene`. Le format est en tête de `scripts/measure.mjs`. Choisir des usages réels, pas des cas fabriqués pour gonfler le gain. Ajouter un témoin, une demande dont le code ne sera pas touché : l'écart qu'il montre est le seuil sous lequel les autres gains ne prouvent rien.
 
 5. **Corriger**, un problème à la fois, du plus gros gain attendu au plus petit : d'abord les entrées/sorties (réseau, base, disque), puis la mémoire, puis le calcul. Le comportement visible ne change pas. Garder le code lisible : un gain invisible ne justifie pas un code plus compliqué.
 
@@ -48,6 +56,7 @@ Trouver le gaspillage avec des outils, juger chaque constat, corriger ce qui com
    ```
 
    Il compare la version git donnée au dossier de travail, en énergie, temps processeur, attente, requêtes et données. Il prend plusieurs minutes : lui laisser 10 minutes, ne rien lancer d'autre en même temps. Le rapport est dans `.green/mesure.md`.
+   - Avertissement « Pas de puce graphique » : ne pas utiliser les chiffres du décor.
    - Avertissement « ne renvoie plus la même réponse » : trouver pourquoi avant de continuer. Une date ou un identifiant peut l'expliquer ; sinon, c'est une régression.
    - Témoin : ne pas attribuer aux corrections un gain plus petit que le sien.
    - « Perte » : annuler la correction en cause.
