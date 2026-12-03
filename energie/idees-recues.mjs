@@ -14,6 +14,22 @@ const record = { id: 1, name: "a", tags: ["x", "y", "z"], place: { lat: 1.5, lng
 const PATTERN = "Chrome/([\\d.]+)";
 const TOP = /Chrome\/([\d.]+)/;
 
+/** Comme le Vector3 de three.js. */
+class Vector {
+  constructor(x = 0, y = 0, z = 0) {
+    this.set(x, y, z);
+  }
+  set(x, y, z) {
+    this.x = x;
+    this.y = y;
+    this.z = z;
+    return this;
+  }
+}
+const from = new Vector();
+const to = new Vector();
+const toward = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+
 /** [titre, variante « à corriger », variante « corrigée », opérations]. Chaque fonction renvoie un nombre, pour que V8 ne supprime pas le travail. */
 const CASES = {
   concat: [
@@ -74,6 +90,12 @@ const CASES = {
         }, {}),
       ).length,
     30,
+  ],
+  vecteur: [
+    "Vecteur neuf à chaque image → un seul, réutilisé",
+    (i) => toward(new Vector(i, 1, 2), new Vector(3, i, 1)),
+    (i) => toward(from.set(i, 1, 2), to.set(3, i, 1)),
+    30_000_000,
   ],
 };
 
