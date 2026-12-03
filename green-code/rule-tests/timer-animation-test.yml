@@ -1,0 +1,11 @@
+id: timer-animation
+valid:
+  - "setInterval(refresh, 1000);"
+  - "setInterval(blink, 500);"
+  - "setInterval(refresh, 1000 * 60);"
+  - "setTimeout(draw, 16);"
+  - "setInterval(refresh, DELAY);"
+invalid:
+  - "setInterval(() => renderer.render(scene, camera), 16);"
+  - "setInterval(draw, 1000 / 60);"
+  - "window.setInterval(draw, 33.3);"

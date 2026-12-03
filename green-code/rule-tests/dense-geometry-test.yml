@@ -1,0 +1,10 @@
+id: dense-geometry
+valid:
+  - "new PlaneGeometry(720, 560);"
+  - "new PlaneGeometry(720, 560, 40, 30);"
+  - "new SphereGeometry(100, 32, 16);"
+  # une longue bande fine : peu de triangles
+  - "new PlaneGeometry(10, 1, 200, 1);"
+invalid:
+  - "new PlaneGeometry(720, 560, 400, 300);"
+  - "new THREE.SphereGeometry(1, 128, 128);"

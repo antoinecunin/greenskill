@@ -1,0 +1,33 @@
+id: frame-loop-without-stop
+language: tsx
+severity: warning
+message: "Boucle d'images lancée dans un effet React et jamais arrêtée"
+note: "Renvoyer une fonction de nettoyage avec cancelAnimationFrame(id) ou setAnimationLoop(null) : sinon chaque affichage ajoute une boucle."
+metadata: { family: fuites, sources: "react.dev (nettoyage des effets)" }
+rule:
+  any:
+    - pattern: useEffect($$$)
+    - pattern: React.useEffect($$$)
+  has:
+    stopBy: end
+    any:
+      - kind: call_expression
+        has: { field: function, regex: "\\.setAnimationLoop$" }
+      - all:
+          - matches: frame-function
+          - has: { stopBy: end, kind: call_expression, regex: "^(window\\.)?requestAnimationFrame\\(" }
+          # la boucle s'arrête d'elle-même
+          - not: { has: { stopBy: end, kind: return_statement } }
+          - not:
+              has:
+                stopBy: end
+                kind: if_statement
+                has: { stopBy: end, kind: call_expression, regex: "^(window\\.)?requestAnimationFrame\\(" }
+  not:
+    has:
+      stopBy: end
+      any:
+        - kind: call_expression
+          has: { field: function, regex: "(^|\\.)cancelAnimationFrame$" }
+        - pattern: $_.setAnimationLoop(null)
+        - pattern: $_.dispose()

@@ -1,0 +1,11 @@
+id: uncapped-pixel-ratio
+valid:
+  - "renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));"
+  - "renderer.setPixelRatio(1);"
+  - "const ratio = Math.min(devicePixelRatio, 2); renderer.setPixelRatio(ratio);"
+  - "const a = <Canvas dpr={[1, 2]} />;"
+invalid:
+  - "renderer.setPixelRatio(window.devicePixelRatio);"
+  - "renderer.setPixelRatio(devicePixelRatio || 1);"
+  - "const ratio = window.devicePixelRatio; renderer.setPixelRatio(ratio);"
+  - "const a = <Canvas dpr={window.devicePixelRatio} />;"

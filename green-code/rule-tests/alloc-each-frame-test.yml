@@ -1,0 +1,16 @@
+id: alloc-each-frame
+valid:
+  - "const up = new Vector3(0, 1, 0); renderer.setAnimationLoop(() => { up.set(0, 1, 0); });"
+  - "renderer.setAnimationLoop(() => { kept ??= new Vector3(); });"
+  - "renderer.setAnimationLoop(() => { if (!kept) { kept = new Vector3(); } });"
+  # un clic dans la boucle n'est pas une image
+  - "renderer.setAnimationLoop(() => { button.onclick = () => { hit = new Raycaster(); }; });"
+  # une seule fois, à l'image suivante
+  - "requestAnimationFrame(() => { scene.add(new BoxGeometry()); });"
+  - "function tick() { store.set(new Color()); } setInterval(tick, 1000);"
+invalid:
+  - "renderer.setAnimationLoop(() => { object.position.copy(new THREE.Vector3(x, y, z)); });"
+  - "function loop() { boxes.forEach((b) => { b.geometry = new BoxGeometry(1, b.size, 1); }); requestAnimationFrame(loop); }"
+  - "const loop = () => { look(new Quaternion()); }; renderer.setAnimationLoop(loop);"
+  - "useFrame((state, delta) => { ref.current.position.lerp(new Vector3(x, 0, 0), delta); });"
+  - "const gil = { tick(seconds, camera) { place(new Vector3()); } };"

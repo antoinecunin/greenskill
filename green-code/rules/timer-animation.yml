@@ -1,0 +1,14 @@
+id: timer-animation
+language: tsx
+severity: warning
+message: "Animation menée par un minuteur : elle continue quand l'onglet est caché"
+note: "Utiliser requestAnimationFrame (ou setAnimationLoop), que le navigateur met en pause dans un onglet caché. Pour un simple effet visuel, une animation CSS."
+metadata: { family: rendu-3d, sources: "MDN requestAnimationFrame" }
+rule:
+  kind: call_expression
+  any:
+    # 60 fois par seconde
+    - pattern: setInterval($FN, $MS)
+    - pattern: window.setInterval($FN, $MS)
+constraints:
+  MS: { regex: "^([1-9]|[1-4]\\d|50|1000\\s*/\\s*([2-9]\\d|1\\d\\d))(\\.\\d+)?$" }

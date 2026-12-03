@@ -1,0 +1,33 @@
+id: scene-drawn-twice
+language: tsx
+severity: warning
+message: "Même scène dessinée plusieurs fois de suite avec la même caméra"
+note: "Écrire couleur, normales, profondeur… en un seul passage, dans une image de rendu à plusieurs sorties (WebGLRenderTarget avec count, layout(location = n) dans le shader)."
+metadata: { family: rendu-3d, sources: "MDN drawBuffers, three.js (RenderTarget.count)" }
+rule:
+  # signalé une fois, sur le premier des passages
+  kind: expression_statement
+  any:
+    - all:
+        - has: { pattern: "$R.render($SCENE, $CAMERA)" }
+        - precedes: { stopBy: end, has: { pattern: "$R.render($SCENE, $CAMERA)" } }
+        - not: { follows: { stopBy: end, has: { pattern: "$R.render($SCENE, $CAMERA)" } } }
+    # passe(lumière) ; passe(couleur) ; passe(normales), où passe dessine toujours la même scène
+    - all:
+        - has: { pattern: $PASS($$$) }
+        - precedes: { stopBy: end, has: { pattern: $PASS($$$) } }
+        - not: { follows: { stopBy: end, has: { pattern: $PASS($$$) } } }
+        - inside:
+            stopBy: end
+            kind: program
+            has:
+              stopBy: end
+              any:
+                - all:
+                    - kind: variable_declarator
+                    - has: { field: name, pattern: $PASS }
+                    - has: { field: value, kind: arrow_function, matches: draws-scene }
+                - all:
+                    - kind: function_declaration
+                    - has: { field: name, pattern: $PASS }
+                    - matches: draws-scene

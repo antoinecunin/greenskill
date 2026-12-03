@@ -1,0 +1,16 @@
+# Dessine une scène fixe (scene, world.scene…), pas un rectangle plein écran ni une scène reçue en paramètre.
+id: draws-scene
+language: tsx
+rule:
+  all:
+    - has:
+        stopBy: end
+        all:
+          - pattern: $R.render($DRAWN, $$$)
+          - has:
+              field: arguments
+              has:
+                nthChild: 1
+                regex: "(^|\\.)(\\w*[sS]cene|\\w*[wW]orld)$"
+                not: { regex: "(?i)quad|full|flat|post|screen" }
+    - not: { has: { field: parameters, has: { stopBy: end, kind: identifier, pattern: $DRAWN } } }

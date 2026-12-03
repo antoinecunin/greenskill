@@ -1,0 +1,22 @@
+id: alloc-each-frame
+language: tsx
+severity: warning
+message: "Objet 3D créé à chaque image"
+note: "Le créer une fois hors de la boucle et le réutiliser (set, copy, setFromUnitVectors…). Urgent pour une géométrie, une matière, une texture ou une image de rendu : la puce graphique les garde jusqu'à dispose(). Pour un simple vecteur, le gain est souvent trop petit pour se mesurer."
+metadata: { family: rendu-3d, sources: "React Three Fiber (pitfalls)" }
+rule:
+  kind: new_expression
+  has:
+    field: constructor
+    regex: "^(\\w+\\.)?(Vector[234]|Quaternion|Matrix[34]|Euler|Color|Raycaster|Box[23]|Sphere|Ray|Plane|Frustum|\\w+(Geometry|Material|Texture|RenderTarget))$"
+  matches: each-frame
+  # créé seulement la première fois : x ??= new … ; if (!x) x = new …
+  not:
+    any:
+      - inside: { kind: augmented_assignment_expression, regex: "^[\\w.#]+\\s*(\\?\\?|\\|\\|)=" }
+      - inside:
+          pattern: $KEPT = $$$
+          inside:
+            stopBy: { matches: function-node }
+            kind: if_statement
+            has: { field: condition, has: { pattern: "!$KEPT" } }

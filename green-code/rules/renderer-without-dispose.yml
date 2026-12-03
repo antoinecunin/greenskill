@@ -1,0 +1,16 @@
+id: renderer-without-dispose
+language: tsx
+severity: warning
+message: "Moteur de rendu ou image de rendu créé dans une fonction et jamais libéré"
+note: "Appeler dispose() sur le moteur, les images de rendu, les géométries, les matières et les textures quand le décor est retiré : three.js ne libère rien tout seul."
+metadata: { family: fuites, sources: "three.js (How to dispose of objects)" }
+rule:
+  kind: new_expression
+  has: { field: constructor, regex: "^(\\w+\\.)?(WebGLRenderer|WebGPURenderer|WebGLRenderTarget)$" }
+  # au niveau du fichier, il vit aussi longtemps que la page
+  inside: { stopBy: end, matches: function-node }
+  not:
+    inside:
+      stopBy: end
+      kind: program
+      has: { stopBy: end, kind: member_expression, regex: "\\.(dispose|forceContextLoss)$" }

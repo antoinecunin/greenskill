@@ -1,0 +1,16 @@
+id: uncapped-pixel-ratio
+language: tsx
+severity: warning
+message: "Densité de l'écran suivie sans plafond : à 3, neuf fois plus de pixels à dessiner qu'à 1"
+note: "Plafonner, par exemple Math.min(devicePixelRatio, 2), et mieux : fixer un nombre maximal de pixels calculés."
+metadata: { family: rendu-3d, sources: "three.js (Responsive Design), MDN WebGL best practices" }
+rule:
+  any:
+    - all:
+        - kind: call_expression
+        - has: { field: function, regex: "\\.setPixelRatio$" }
+        - has: { field: arguments, has: { matches: raw-pixel-ratio } }
+    # React Three Fiber
+    - kind: jsx_attribute
+      regex: ^dpr=
+      has: { kind: jsx_expression, has: { matches: raw-pixel-ratio } }

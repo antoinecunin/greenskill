@@ -1,0 +1,52 @@
+# Fonction appelée à chaque image de l'écran. Un requestAnimationFrame isolé n'en est pas une :
+# la fonction doit se redemander elle-même.
+id: frame-function
+language: tsx
+rule:
+  any:
+    - all:
+        - any: [{ kind: arrow_function }, { kind: function_expression }]
+        - inside:
+            kind: arguments
+            inside:
+              kind: call_expression
+              has: { field: function, regex: "(^|\\.)(setAnimationLoop|useFrame)$" }
+    - all:
+        - any:
+            - { kind: function_declaration, has: { field: name, pattern: $LOOP } }
+            - all:
+                - any: [{ kind: arrow_function }, { kind: function_expression }]
+                - inside: { kind: variable_declarator, has: { field: name, pattern: $LOOP } }
+        - any:
+            - has:
+                stopBy: end
+                any:
+                  - pattern: requestAnimationFrame($LOOP)
+                  - pattern: window.requestAnimationFrame($LOOP)
+            - inside:
+                stopBy: end
+                kind: program
+                has:
+                  stopBy: end
+                  any:
+                    - pattern: $_.setAnimationLoop($LOOP)
+                    - pattern: useFrame($LOOP)
+    # par convention : tick(seconds, camera), onFrame(delta)… Le temps écoulé en premier paramètre
+    # écarte les minuteurs ordinaires.
+    - all:
+        - any:
+            - kind: method_definition
+              has: { field: name, regex: "^(tick|onFrame|animate)$" }
+            - kind: function_declaration
+              has: { field: name, regex: "^(tick|onFrame|animate)$" }
+            - all:
+                - any: [{ kind: arrow_function }, { kind: function_expression }]
+                - inside:
+                    any:
+                      - kind: variable_declarator
+                        has: { field: name, regex: "^(tick|onFrame|animate)$" }
+                      - kind: pair
+                        has: { field: key, regex: "^(tick|onFrame|animate)$" }
+        - has:
+            field: parameters
+            has: { nthChild: 1, regex: "^(delta|dt|seconds|elapsed|deltaTime)\\b" }

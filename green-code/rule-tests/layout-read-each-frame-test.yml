@@ -1,0 +1,13 @@
+id: layout-read-each-frame
+valid:
+  - "const width = canvas.clientWidth; renderer.setAnimationLoop(() => { draw(width); });"
+  - "new ResizeObserver(() => { width = box.clientWidth; });"
+  - "renderer.setAnimationLoop(() => { list.scrollTop = y; });"
+  # une mesure isolée, demandée pour la prochaine image
+  - "requestAnimationFrame(() => { place(tip.getBoundingClientRect()); });"
+  # un minuteur par seconde n'est pas une boucle d'images
+  - "function tick() { resize(box.clientWidth); } setInterval(tick, 1000);"
+invalid:
+  - "const label = { tick(seconds, camera) { tag.style.left = `${x - tag.offsetWidth / 2}px`; } };"
+  - "function loop() { const box = canvas.getBoundingClientRect(); draw(box); requestAnimationFrame(loop); }"
+  - "useFrame(() => { ref.current.scale.x = parent.clientWidth / 100; });"

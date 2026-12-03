@@ -1,0 +1,10 @@
+id: frame-loop-without-stop
+valid:
+  - "useEffect(() => { let id = 0; const loop = () => { draw(); id = requestAnimationFrame(loop); }; loop(); return () => cancelAnimationFrame(id); }, []);"
+  - "useEffect(() => { let on = true; const loop = () => { if (!on) return; draw(); requestAnimationFrame(loop); }; loop(); return () => { on = false; }; }, []);"
+  - "useEffect(() => { const loop = () => { draw(); if (on) requestAnimationFrame(loop); }; loop(); }, []);"
+  - "useEffect(() => { renderer.setAnimationLoop(draw); return () => renderer.setAnimationLoop(null); }, []);"
+  - "useEffect(() => { requestAnimationFrame(() => input.focus()); }, []);"
+invalid:
+  - "useEffect(() => { const loop = () => { draw(); requestAnimationFrame(loop); }; loop(); }, []);"
+  - "useEffect(() => { renderer.setAnimationLoop(draw); }, []);"

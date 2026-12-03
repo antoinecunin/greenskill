@@ -1,0 +1,10 @@
+# Ce nœud est exécuté à chaque image : directement, ou dans un parcours de tableau.
+id: each-frame
+language: tsx
+rule:
+  any:
+    - inside: { matches: frame-function, stopBy: { matches: function-node } }
+    - inside:
+        stopBy: { matches: function-node }
+        matches: iterator-callback
+        inside: { matches: frame-function, stopBy: { matches: function-node } }

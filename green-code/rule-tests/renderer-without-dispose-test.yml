@@ -1,0 +1,8 @@
+id: renderer-without-dispose
+valid:
+  - "const renderer = new WebGLRenderer({ canvas });"
+  - "function create(canvas) { const renderer = new WebGLRenderer({ canvas }); return { dispose() { renderer.dispose(); } }; }"
+  - "function create() { const target = new WebGLRenderTarget(1, 1); return () => [target].forEach((t) => t.dispose()); }"
+invalid:
+  - "function View() { useEffect(() => { const renderer = new THREE.WebGLRenderer({ canvas }); renderer.render(scene, camera); }, []); }"
+  - "function createBlur() { return { target: new WebGLRenderTarget(1, 1) }; }"

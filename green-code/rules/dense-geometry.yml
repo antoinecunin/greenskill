@@ -1,0 +1,17 @@
+id: dense-geometry
+language: tsx
+severity: info
+message: "Forme découpée très finement (au moins 100 × 100 morceaux, soit 20 000 triangles)"
+note: "Garder ce détail seulement là où la caméra passe près : grille plus large au loin, ou plusieurs niveaux de détail (LOD). Rien à faire si la forme remplit l'écran."
+metadata: { family: rendu-3d, sources: "MDN WebGL best practices (LOD)" }
+rule:
+  kind: new_expression
+  any:
+    # (largeur, hauteur, découpes, découpes)
+    - all:
+        - has: { field: constructor, regex: "^(\\w+\\.)?(Plane|Torus)Geometry$" }
+        - has: { field: arguments, all: [{ has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } }, { has: { nthChild: 4, regex: "^[1-9]\\d{2,}$" } }] }
+    # (rayon, découpes, découpes)
+    - all:
+        - has: { field: constructor, regex: "^(\\w+\\.)?SphereGeometry$" }
+        - has: { field: arguments, all: [{ has: { nthChild: 2, regex: "^[1-9]\\d{2,}$" } }, { has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } }] }

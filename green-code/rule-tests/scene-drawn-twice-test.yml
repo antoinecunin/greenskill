@@ -1,0 +1,14 @@
+id: scene-drawn-twice
+valid:
+  - "function draw() { renderer.render(scene, camera); }"
+  # un passage de scène, puis des images plein écran
+  - "function draw() { renderer.render(world.scene, camera); renderer.render(ink, flatCamera); renderer.render(antialias, flatCamera); }"
+  # deux points de vue
+  - "function draw() { renderer.render(scene, camera); renderer.render(scene, mapCamera); }"
+  - "const pass = (material) => { quad.material = material; renderer.render(quadScene, flatCamera); }; function draw() { pass(blurX); pass(blurY); }"
+  - "const pass = (stage) => { renderer.render(stage, camera); }; function draw() { pass(sky); pass(ground); }"
+  - "const log = (text) => { console.log(text); }; function draw() { log('a'); log('b'); }"
+invalid:
+  - "function draw() { renderer.render(scene, camera); scene.overrideMaterial = normals; renderer.setRenderTarget(target); renderer.render(scene, camera); }"
+  - "const pass = (target, pick) => { renderer.setRenderTarget(target); renderer.render(world.scene, camera); }; function draw() { pass(light, lit); pass(flat, plain); pass(normals, normal); }"
+  - "function pass(target) { renderer.render(scene, camera); } function draw() { pass(a); pass(b); }"

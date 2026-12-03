@@ -1,0 +1,11 @@
+id: shadows-each-frame
+valid:
+  - "renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false;"
+  - "renderer.shadowMap.enabled = true; sun.shadow.autoUpdate = false;"
+  - "renderer.shadowMap.enabled = false;"
+  - "renderer.setAnimationLoop(() => { if (moved) { renderer.shadowMap.needsUpdate = true; } });"
+  - "renderer.setAnimationLoop(() => { renderer.shadowMap.needsUpdate = frame % 8 === 0; });"
+  - "renderer.setAnimationLoop(() => { colors.needsUpdate = true; });"
+invalid:
+  - "const renderer = new WebGLRenderer(); renderer.shadowMap.enabled = true;"
+  - "renderer.setAnimationLoop(() => { renderer.shadowMap.needsUpdate = true; draw(); });"

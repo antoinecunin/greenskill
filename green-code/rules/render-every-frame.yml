@@ -1,0 +1,21 @@
+id: render-every-frame
+language: tsx
+severity: warning
+message: "La scène est redessinée à chaque image de l'écran, sans limite ni saut"
+note: "Ne rien dessiner si l'image serait identique (rien n'a bougé, mouvement réduit demandé), et limiter la cadence : un écran à 144 Hz fait dessiner 144 fois par seconde."
+metadata: { family: rendu-3d, sources: "three.js (Rendering on Demand), MDN requestAnimationFrame" }
+rule:
+  kind: call_expression
+  has: { field: function, regex: "\\.(render|renderAsync)$" }
+  matches: each-frame
+  not:
+    any:
+      # dessiné sous condition
+      - inside: { kind: if_statement, stopBy: { matches: function-node } }
+      - inside: { kind: ternary_expression, stopBy: { matches: function-node } }
+      - inside: { kind: binary_expression, stopBy: { matches: function-node } }
+      # ou la boucle sait sortir avant de dessiner
+      - inside:
+          stopBy: { matches: function-node }
+          matches: frame-function
+          has: { stopBy: { matches: function-node }, kind: return_statement }

@@ -1,0 +1,20 @@
+# devicePixelRatio tel quel, ou une constante qui le contient tel quel
+id: raw-pixel-ratio
+language: tsx
+rule:
+  any:
+    - regex: "^((window|globalThis|self)\\.)?devicePixelRatio(\\s*(\\|\\||\\?\\?)\\s*1)?$"
+    - all:
+        - kind: identifier
+        - pattern: $RATIO
+        - inside:
+            stopBy: end
+            kind: program
+            has:
+              stopBy: end
+              kind: variable_declarator
+              all:
+                - has: { field: name, pattern: $RATIO }
+                - has:
+                    field: value
+                    regex: "^((window|globalThis|self)\\.)?devicePixelRatio(\\s*(\\|\\||\\?\\?)\\s*1)?$"

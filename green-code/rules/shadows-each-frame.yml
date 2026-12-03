@@ -1,0 +1,26 @@
+id: shadows-each-frame
+language: tsx
+severity: warning
+message: "Ombres recalculées à chaque image : toute la scène est redessinée depuis chaque lumière"
+note: "Mettre shadowMap.autoUpdate à false, puis needsUpdate à true seulement quand une lumière ou un objet qui porte une ombre a bougé. Laisser tel quel si tout bouge en permanence, ou espacer les mises à jour."
+metadata: { family: rendu-3d, sources: "three.js (WebGLShadowMap.autoUpdate vaut true par défaut)" }
+rule:
+  any:
+    - pattern: $R.shadowMap.enabled = true
+      not:
+        inside:
+          stopBy: end
+          kind: program
+          has:
+            stopBy: end
+            any:
+              - pattern: $_.shadowMap.autoUpdate = false
+              - pattern: $_.shadow.autoUpdate = false
+    # remis à true sans condition dans la boucle
+    - pattern: $R.needsUpdate = true
+      regex: "(shadowMap|shadow)\\.needsUpdate"
+      inside:
+        kind: expression_statement
+        inside:
+          kind: statement_block
+          inside: { matches: frame-function }

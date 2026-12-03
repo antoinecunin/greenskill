@@ -1,0 +1,14 @@
+id: layout-read-each-frame
+language: tsx
+severity: warning
+message: "Taille ou position d'un élément lue à chaque image : le navigateur peut devoir refaire la mise en page"
+note: "Lire une fois et garder la valeur, mise à jour par un ResizeObserver ou quand le texte change. Au minimum, faire toutes les lectures avant d'écrire le moindre style."
+metadata: { family: rendu-3d, sources: "web.dev (layout thrashing)" }
+rule:
+  any:
+    - kind: member_expression
+      has: { field: property, regex: "^(offset|client|scroll)(Width|Height|Top|Left)$" }
+      not: { inside: { kind: assignment_expression, field: left } }
+    - kind: call_expression
+      has: { field: function, regex: "(^|\\.)(getBoundingClientRect|getComputedStyle)$" }
+  matches: each-frame

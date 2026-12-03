@@ -1,0 +1,12 @@
+id: render-every-frame
+valid:
+  - "renderer.setAnimationLoop(() => { if (!dirty) return; renderer.render(scene, camera); });"
+  - "renderer.setAnimationLoop(() => { if (dirty) renderer.render(scene, camera); });"
+  - "renderer.setAnimationLoop((now) => { now - last > 33 && renderer.render(scene, camera); });"
+  - "function draw() { renderer.render(scene, camera); } controls.addEventListener('change', draw);"
+  # dessin à la demande : une image par événement
+  - "addEventListener('resize', () => { requestAnimationFrame(() => renderer.render(scene, camera)); });"
+invalid:
+  - "renderer.setAnimationLoop(() => renderer.render(scene, camera));"
+  - "function loop() { requestAnimationFrame(loop); cube.rotation.x += 0.01; renderer.render(scene, camera); }"
+  - "const loop = () => { composer.render(); window.requestAnimationFrame(loop); };"
