@@ -10,8 +10,24 @@ rule:
     # (largeur, hauteur, découpes, découpes)
     - all:
         - has: { field: constructor, regex: "^(\\w+\\.)?(Plane|Torus)Geometry$" }
-        - has: { field: arguments, all: [{ has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } }, { has: { nthChild: 4, regex: "^[1-9]\\d{2,}$" } }] }
+        - has:
+            {
+              field: arguments,
+              all:
+                [
+                  { has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } },
+                  { has: { nthChild: 4, regex: "^[1-9]\\d{2,}$" } },
+                ],
+            }
     # (rayon, découpes, découpes)
     - all:
         - has: { field: constructor, regex: "^(\\w+\\.)?SphereGeometry$" }
-        - has: { field: arguments, all: [{ has: { nthChild: 2, regex: "^[1-9]\\d{2,}$" } }, { has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } }] }
+        - has:
+            {
+              field: arguments,
+              all:
+                [
+                  { has: { nthChild: 2, regex: "^[1-9]\\d{2,}$" } },
+                  { has: { nthChild: 3, regex: "^[1-9]\\d{2,}$" } },
+                ],
+            }

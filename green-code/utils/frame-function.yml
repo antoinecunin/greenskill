@@ -49,4 +49,4 @@ rule:
                         has: { field: key, regex: "^(tick|onFrame|animate)$" }
         - has:
             field: parameters
-            has: { nthChild: 1, regex: "^(delta|dt|seconds|elapsed|deltaTime)\\b" }
+            has: { nthChild: 1, regex: "^_?(delta|dt|seconds|elapsed|deltaTime)\\b" }

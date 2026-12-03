@@ -1,7 +1,10 @@
 // Vérifie que chaque zone de truth.json désigne un endroit unique du code et qu'aucune n'en recouvre une autre.
+//   node corpus/check-truth.mjs [corpus-3d] [--list]
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const corpus = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? import.meta.dirname;
+const read = (path) => readFileSync(join(corpus, path), "utf8");
 const { defects, lures } = JSON.parse(read("truth.json"));
 const errors = [];
 const sources = new Map();

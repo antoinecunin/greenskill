@@ -15,14 +15,20 @@ rule:
         has: { field: function, regex: "\\.setAnimationLoop$" }
       - all:
           - matches: frame-function
-          - has: { stopBy: end, kind: call_expression, regex: "^(window\\.)?requestAnimationFrame\\(" }
+          - has:
+              { stopBy: end, kind: call_expression, regex: "^(window\\.)?requestAnimationFrame\\(" }
           # la boucle s'arrête d'elle-même
           - not: { has: { stopBy: end, kind: return_statement } }
           - not:
               has:
                 stopBy: end
                 kind: if_statement
-                has: { stopBy: end, kind: call_expression, regex: "^(window\\.)?requestAnimationFrame\\(" }
+                has:
+                  {
+                    stopBy: end,
+                    kind: call_expression,
+                    regex: "^(window\\.)?requestAnimationFrame\\(",
+                  }
   not:
     has:
       stopBy: end
