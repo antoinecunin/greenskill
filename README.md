@@ -53,7 +53,43 @@ Chaque règle (`green-code/rules/`) a ses exemples à signaler et à ne pas sign
 
 **Par Claude**, guidé par une liste, quand aucun outil n'est fiable : index manquant, pagination, cache sans limite, interrogation quand l'onglet est caché, cadence du décor, images de travail trop précises, objets identiques dessinés un par un, détail au loin, etc. Voir [SKILL.md](green-code/SKILL.md) et [decor-3d.md](green-code/decor-3d.md).
 
-## Résultats mesurés
+## Sur un projet open source : cRonstrue
+
+[cRonstrue](https://github.com/bradymholt/cRonstrue) (licence MIT) traduit une expression cron en phrase : `*/5 * * * *` devient « Every 5 minutes ». Nous avons lancé le skill sur sa version [`25418d0`](https://github.com/bradymholt/cRonstrue/commit/25418d0422af18c62676b822182445f09105a1e7), avec Claude Sonnet 5.5.
+
+**Détecté.** Les outils signalent 10 constats. Claude en garde 3 et en écarte 7, en disant pourquoi. En lisant le code autour, il trouve d'autres cas du même défaut : environ 26 expressions régulières recompilées à chaque phrase traduite.
+
+**Corrigé.** Chacune est maintenant compilée une seule fois ([correctif](evaluation/open-source/cronstrue.patch)). Les 562 tests du projet passent avant et après, sans en modifier un seul. Le correctif n'a pas été proposé au projet.
+
+**Le coût et le gain :**
+
+| Coût de l'analyse et de la correction |                                                          |
+| ------------------------------------- | -------------------------------------------------------- |
+| Tokens produits (Sonnet)              | 5 800                                                    |
+| Tokens lus (Sonnet)                   | 20 nouveaux, 84 400 mis en cache, 517 000 relus du cache |
+| Tokens Haiku (tâches annexes)         | 1 300 lus, 343 produits                                  |
+| Prix estimé par Claude Code           | 0,45 $                                                   |
+| Durée                                 | 54 secondes                                              |
+
+| Gain, par phrase traduite             | Avant   | Après   | Gain      | Intervalle     |
+| ------------------------------------- | ------- | ------- | --------- | -------------- |
+| Temps de calcul                       | 8,70 µs | 8,35 µs | **4,4 %** | 3,8 % à 4,5 %  |
+| Témoin : deux fois la version d'avant | 8,70 µs | 8,71 µs | -0,2 %    | -0,9 % à 0,1 % |
+
+**L'énergie, elle, n'a pas pu être départagée.** Deux essais, tous les deux publiés :
+
+| Essai                                                        | Avec les corrections | Témoin |
+| ------------------------------------------------------------ | -------------------- | ------ |
+| [PC occupé](evaluation/open-source/essai-1-pc-occupe.md)     | 6,6 %                | 1,9 %  |
+| [PC au calme](evaluation/open-source/essai-2-pc-au-calme.md) | 22,6 %               | 16,4 % |
+
+Au calme, le témoin compare un code à lui-même et affiche pourtant 16,4 % : le processeur passe d'un régime à l'autre, et cet écart est plus grand que l'effet cherché. Nous n'annonçons donc pas 22,6 %. Le temps de calcul a été mesuré ensuite, en une seule fois, avec une règle fixée avant de lancer : le gain doit dépasser le témoin.
+
+**Est-ce rentable ?** Pas pour un petit usage. Si l'énergie baisse comme le temps, on gagne environ 6 millionièmes de joule par phrase : il faut de l'ordre de 600 millions de phrases pour économiser 1 Wh. Nous ne connaissons pas l'énergie d'un token, donc nous ne donnons pas de seuil exact. La leçon : lancer le skill sur du code qui tourne beaucoup, ou qui gaspille beaucoup, comme dans les essais ci-dessous.
+
+Refaire les mesures, avec une copie du projet avant et une après le correctif : `node evaluation/open-source/temps.mjs <avant> <après>` et `node evaluation/open-source/cronstrue.mjs <avant> <après>`.
+
+## Autres résultats mesurés
 
 Intel i7-13620H, compteurs d'énergie du processeur, repos soustrait. Tous les essais sont dans `evaluation/results/`, y compris ceux qui ne nous arrangent pas.
 
@@ -97,25 +133,21 @@ C'est là que le skill sert le plus. Claude ajoute une page sans qu'on lui parle
 | `new RegExp` créé une seule fois                                           | 63 % de moins          |
 | `+=` remplacé par un tableau et `join` (utile en C#)                       | **100 % de plus**      |
 | `JSON.parse(JSON.stringify())` remplacé par `structuredClone`, petit objet | **67 % de plus**       |
-| Vecteur 3D réutilisé au lieu d'être créé à chaque image                    | à mesurer              |
 
 Commande : `node energie/idees-recues.mjs`.
 
-### Cas réel : le décor 3D de Cockpit
+### Autre cas réel : le décor 3D de Cockpit
 
-Cockpit est notre réponse au sujet national. Quatre corrections de son décor sont mesurées une par une, puis ensemble, avec un témoin (deux fois la même version).
+Cockpit est notre réponse au sujet national ([code](https://github.com/antoinecunin/cockpit)). Quatre corrections de son décor ont inspiré les règles 3D. Leur gain n'est pas encore mesuré, nous n'annonçons donc aucun chiffre.
 
-| Correction                                   | Version   | Trouvée par les outils | Puissance | Temps de la puce graphique |
-| -------------------------------------------- | --------- | ---------------------- | --------- | -------------------------- |
-| Décor dessiné en un passage au lieu de trois | `78ae609` | oui                    | à mesurer | à mesurer                  |
-| Image de travail en 16 bits au lieu de 32    | `3495d0f` | non, liste manuelle    | à mesurer | à mesurer                  |
-| Terrain détaillé seulement de près           | `6ad2be4` | oui                    | à mesurer | à mesurer                  |
-| 30 images par seconde au plus                | `64ccb7d` | non, liste manuelle    | à mesurer | à mesurer                  |
-| Les quatre ensemble                          |           |                        | à mesurer | à mesurer                  |
+| Correction                                   | Version   | Signalée par le détecteur d'aujourd'hui |
+| -------------------------------------------- | --------- | --------------------------------------- |
+| Décor dessiné en un passage au lieu de trois | `78ae609` | oui                                     |
+| Image de travail en 16 bits au lieu de 32    | `3495d0f` | non, liste manuelle                     |
+| Terrain détaillé seulement de près           | `6ad2be4` | oui                                     |
+| 30 images par seconde au plus                | `64ccb7d` | non, liste manuelle                     |
 
-Ces corrections ont été faites avant les règles 3D, qui s'en inspirent : « trouvée par les outils » veut dire que le détecteur d'aujourd'hui signale la version d'avant.
-
-Commande, machine branchée et au repos, environ 40 minutes : `node energie/cockpit.mjs`. Ajouter `--essai` pour vérifier en une minute que tout démarre. Le script cherche le dépôt Cockpit dans `../../Cockpit` ; ailleurs, ajouter `--repo <dossier>`.
+Pour mesurer, machine branchée et au repos, environ 40 minutes : `node energie/cockpit.mjs --repo <dossier de Cockpit>`. Ajouter `--essai` pour vérifier en une minute que tout démarre.
 
 ## Limites
 

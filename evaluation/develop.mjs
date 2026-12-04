@@ -3,7 +3,7 @@
  * Le nouveau code gaspille-t-il ? Trois configurations, plusieurs essais chacune :
  *   rien    aucune consigne
  *   phrase  une phrase « code sobre » dans le CLAUDE.md du projet
- *   skill   le CLAUDE.md demande d'appliquer green-code avant de rendre
+ *   skill   le CLAUDE.md demande d'appliquer greenskill-analyser avant de rendre
  *
  *   node evaluation/develop.mjs [--model sonnet] [--runs 3] [--only skill] [--task mouvements]     consomme du quota Claude
  */
@@ -44,7 +44,7 @@ const CONFIGS = {
   phrase: { memo: "Écris du code sobre : il doit consommer peu de ressources." },
   skill: {
     skill: true,
-    memo: "Avant de rendre du code nouveau ou modifié, relis-le avec le skill green-code et corrige ce qu'il trouve. Ne lance pas la mesure, sauf si on te la demande.",
+    memo: "Avant de rendre du code nouveau ou modifié, relis-le avec le skill greenskill-analyser et corrige ce qu'il trouve. Ne lance pas la mesure, sauf si on te la demande.",
   },
 };
 

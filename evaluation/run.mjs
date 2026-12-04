@@ -56,7 +56,7 @@ function workspace(withSkill) {
     filter: (p) => !/\/(node_modules|dist|\.green)$/.test(p),
   });
   if (withSkill) {
-    const skill = join(dir, ".claude", "skills", "green-code");
+    const skill = join(dir, ".claude", "skills", "greenskill-analyser");
     cpSync(join(ROOT, "green-code"), skill, { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(skill, "node_modules"));
   }

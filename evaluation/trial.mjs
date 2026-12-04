@@ -29,7 +29,7 @@ export function prepare({ skill = false, patch, memo } = {}) {
   git("add", "-A");
   git("commit", "-qm", "Version de départ");
   if (skill) {
-    const target = join(dir, ".claude", "skills", "green-code");
+    const target = join(dir, ".claude", "skills", "greenskill-analyser");
     cpSync(join(ROOT, "green-code"), target, { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(target, "node_modules"));
     writeFileSync(join(dir, ".git", "info", "exclude"), ".claude\n");
