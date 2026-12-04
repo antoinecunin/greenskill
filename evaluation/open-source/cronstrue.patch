@@ -1,0 +1,99 @@
+diff --git a/src/cronParser.ts b/src/cronParser.ts
+index b3e6e05..0fe5752 100644
+--- a/src/cronParser.ts
++++ b/src/cronParser.ts
+@@ -1,4 +1,5 @@
+ import RangeValidator from "./rangeValidator";
++import { StringUtilities } from "./stringUtilities";
+ 
+ const DAYS: { [key: string]: number } = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+ 
+@@ -248,7 +249,7 @@ export class CronParser {
+ 
+     // Convert DOW SUN-SAT format to 0-6 format
+     for (const day in DAYS) {
+-      expressionParts[5] = expressionParts[5].replace(new RegExp(day, "gi"), DAYS[day].toString());
++      expressionParts[5] = expressionParts[5].replace(StringUtilities.regExp(day, "gi"), DAYS[day].toString());
+     }
+ 
+     // Sunday can be written as both 0 and 7 ("0,7"), which are the same item once normalized; list it once
+@@ -274,7 +275,7 @@ export class CronParser {
+ 
+     // Convert JAN-DEC format to 1-12 format
+     for (const month in MONTHS) {
+-      expressionParts[4] = expressionParts[4].replace(new RegExp(month, "gi"), MONTHS[month].toString());
++      expressionParts[4] = expressionParts[4].replace(StringUtilities.regExp(month, "gi"), MONTHS[month].toString());
+     }
+ 
+     // Convert 0 second to (empty)
+@@ -352,7 +353,7 @@ export class CronParser {
+   }
+ 
+   protected validateOnlyExpectedCharactersFound(cronPart: string, allowedCharsExpression: string) {
+-    let invalidChars = cronPart.match(new RegExp(`[^${allowedCharsExpression}]+`, "gi"));
++    let invalidChars = cronPart.match(StringUtilities.regExp(`[^${allowedCharsExpression}]+`, "gi"));
+     if (invalidChars && invalidChars.length) {
+       throw new Error(`Expression contains invalid values: '${invalidChars.toString()}'`);
+     }
+diff --git a/src/expressionDescriptor.ts b/src/expressionDescriptor.ts
+index 8f5ad78..2353d77 100644
+--- a/src/expressionDescriptor.ts
++++ b/src/expressionDescriptor.ts
+@@ -778,14 +778,23 @@ export class ExpressionDescriptor {
+ 
+   protected transformVerbosity(description: string, useVerboseFormat: boolean) {
+     if (!useVerboseFormat) {
+-      description = description.replace(new RegExp(`, ${this.i18n.everyMinute()}(?!\\s*[\\p{L}\\p{N}])`, "gu"), "");
+-      description = description.replace(new RegExp(`, ${this.i18n.everyHour()}(?!\\s*[\\p{L}\\p{N}])`, "gu"), "");
+-      description = description.replace(new RegExp(`${this.i18n.commaEveryDay()}(?!\\s*[\\p{L}\\p{N}])`, "gu"), "");
++      description = description.replace(
++        StringUtilities.regExp(`, ${this.i18n.everyMinute()}(?!\\s*[\\p{L}\\p{N}])`, "gu"),
++        "",
++      );
++      description = description.replace(
++        StringUtilities.regExp(`, ${this.i18n.everyHour()}(?!\\s*[\\p{L}\\p{N}])`, "gu"),
++        "",
++      );
++      description = description.replace(
++        StringUtilities.regExp(`${this.i18n.commaEveryDay()}(?!\\s*[\\p{L}\\p{N}])`, "gu"),
++        "",
++      );
+       description = description.replace(/\, ?$/, "");
+ 
+       if (this.i18n.conciseVerbosityReplacements) {
+         for (const [key, value] of Object.entries(this.i18n.conciseVerbosityReplacements())) {
+-          description = description.replace(new RegExp(key, "g"), value);
++          description = description.replace(StringUtilities.regExp(key, "g"), value);
+         }
+       }
+     }
+diff --git a/src/stringUtilities.ts b/src/stringUtilities.ts
+index 7023c4c..ffa5354 100644
+--- a/src/stringUtilities.ts
++++ b/src/stringUtilities.ts
+@@ -1,4 +1,25 @@
++// Compiled regular expressions, by flags and source. Their sources come from the code and the locales, so this stays small.
++const regExpCache = new Map<string, RegExp>();
++
+ export class StringUtilities {
++  /**
++   * Returns a regular expression compiled once and reused on later calls with the same source and flags.
++   * Only use it with replace() or match(), which ignore and reset lastIndex for a global expression.
++   * @static
++   * @param {string} source - The pattern
++   * @param {string} flags - The flags
++   * @returns {RegExp}
++   */
++  static regExp(source: string, flags: string): RegExp {
++    const key = `${flags}/${source}`;
++    let regExp = regExpCache.get(key);
++    if (!regExp) {
++      regExp = new RegExp(source, flags);
++      regExpCache.set(key, regExp);
++    }
++    return regExp;
++  }
++
+   /**
+    * Takes a string with '%s' placeholders and replaces them with provided values.
+    * Works like sprintf in C or string.Format in C#.
