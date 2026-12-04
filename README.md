@@ -115,7 +115,7 @@ Cockpit est notre réponse au sujet national. Quatre corrections de son décor s
 
 Ces corrections ont été faites avant les règles 3D, qui s'en inspirent : « trouvée par les outils » veut dire que le détecteur d'aujourd'hui signale la version d'avant.
 
-Commande, machine branchée et au repos, environ 40 minutes : `node energie/cockpit.mjs`. Ajouter `--essai` pour vérifier en une minute que tout démarre.
+Commande, machine branchée et au repos, environ 40 minutes : `node energie/cockpit.mjs`. Ajouter `--essai` pour vérifier en une minute que tout démarre. Le script cherche le dépôt Cockpit dans `../../Cockpit` ; ailleurs, ajouter `--repo <dossier>`.
 
 ## Limites
 

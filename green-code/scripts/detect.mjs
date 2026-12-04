@@ -176,8 +176,24 @@ function dedupe(findings) {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { root: { type: "string", default: "." }, json: { type: "boolean", default: false } },
+  options: {
+    root: { type: "string", default: "." },
+    json: { type: "boolean", default: false },
+    help: { type: "boolean", short: "h", default: false },
+  },
 });
+if (values.help) {
+  console.log(`Cherche le code qui gaspille des ressources. Ne modifie aucun fichier du projet.
+
+  node detect.mjs [--root <projet>] [--json] [dossiers…]
+
+  --root   le projet à analyser (par défaut : le dossier courant)
+  --json   affiche les constats en JSON
+  dossiers ceux à analyser (par défaut : src, server, app et lib s'ils existent)
+
+Les constats sont aussi écrits dans <projet>/.green/findings.json.`);
+  process.exit(0);
+}
 const root = resolve(values.root);
 const paths = positionals.length
   ? positionals
